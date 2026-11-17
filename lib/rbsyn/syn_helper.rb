@@ -696,12 +696,11 @@ module SynHelper
   end
 
   def comparator_key(prog_wrap) # AI generated
-    tail =[-prog_wrap.dynamic_components, prog_wrap.ttype == @ctx.functype.ret ? 0 : 1]
     if ENV["ADD_DYN"] == "TRUE"
-      # [prog_wrap.inferred_errors, prog_wrap.prog_size, -prog_wrap.passed_asserts, *tail] # AI altered (2026-11-17): learn types first; a wrong-type program is dropped, so no target key
       [prog_wrap.inferred_errors, prog_wrap.prog_size, -prog_wrap.dynamic_components, -prog_wrap.passed_asserts] # AI generated
     else
-      [prog_wrap.inferred_errors, -prog_wrap.passed_asserts, prog_wrap.prog_size, *tail]
+      # [prog_wrap.inferred_errors, -prog_wrap.passed_asserts, prog_wrap.prog_size, *tail] # AI altered (2026-11-17): typed search sorts as the original RbSyn comparator
+      [-prog_wrap.passed_asserts, prog_wrap.prog_size] # AI generated
     end
   end
 
