@@ -22,10 +22,7 @@ class RefineTypesV3 < ::AST::Processor # AI generated
   require "set"
   attr_reader :errors, :dynamic_components, :drop_reason, :changed
 
-  # typed: true in typed mode: recorded failures are not used, and a method of interest that matches no recorded success
-  # is typed from its RDL signature like any other call (AI generated, 2026-11-17)
-  def initialize(errs, successes, typed: false) # AI altered: + typed
-    @typed = typed # AI generated
+  def initialize(errs, successes)
     update_reset(errs, successes)
   end
 
@@ -153,8 +150,6 @@ class RefineTypesV3 < ::AST::Processor # AI generated
           return [:pass, i[:result], written]
         end
       }
-
-      return rdl_call(rebuilt, mth, trecv, targs) if @typed # AI generated (2026-11-17)
 
       outcome = :pass
       @type_errs[mth].each { |i|

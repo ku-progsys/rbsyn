@@ -120,12 +120,12 @@ class ProgWrapper
     ENV["ADD_DYN"] == "TRUE"
   end
 
-  # the RefineTypesV3 for the current mode: all records while inferring; in typed mode the recorded successes only
-  # (methods of interest keep their several learned signatures), no failures, and RDL typing when no success matches
+  # the RefineTypesV3 for the current mode: all records while inferring; in typed mode no records at all, so every call,
+  # methods of interest included, is typed from its RDL signatures (the learned ones are registered there; construction
+  # and the path search already use each of them)
   def self.new_checker(type_info)
-    return RefineTypesV3.new({}, {}, typed: true) if type_info.nil?
-    return RefineTypesV3.new(type_info.type_errs, type_info.type_successes) if inference_mode?
-    RefineTypesV3.new({}, type_info.type_successes, typed: true)
+    return RefineTypesV3.new(type_info.type_errs, type_info.type_successes) if type_info && inference_mode?
+    RefineTypesV3.new({}, {}) # AI altered (2026-11-17): recorded successes no longer kept in typed mode
   end
 
   # AI generated (2026-11-17): a program type that cannot be the target's: known (not %dyn) and either unrelated to the
