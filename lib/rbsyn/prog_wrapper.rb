@@ -4,7 +4,7 @@ class ProgWrapper
   require_relative "ast/ttype_print"
   require_relative "./complex_error"
 
-  attr_reader :seed, :env, :exprs, :looking_for, :target, :inferred_errors, :exprs
+  attr_reader :seed, :env, :exprs, :looking_for, :target, :inferred_errors, :exprs, :variance_at_creation # AI altered: + variance_at_creation
   attr_accessor :passed_asserts, :inferred_errors, :ctx, :env, :ttype, :dynamic_components, :typehash, :typestring
 
   def remove_duplicates(list)
@@ -111,6 +111,27 @@ class ProgWrapper
     end
     @inferred_errors, @dynamic_components = pass.errors, pass.dynamic_components # AI generated
     [pass.errors, pass.dynamic_components, pass.drop_reason]
+  end
+
+  # AI generated (2026-11-17): a program type that cannot be the target's: known (not %dyn) and either unrelated to the
+  # target or on the wrong side of it for the hole's variance (the rule build_candidates applied before, which let
+  # unrelated types through). A %dyn, %bot or %top target accepts anything.
+  def self.wrong_type?(t, target, variance)
+    return false unless t.is_a?(RDL::Type::Type) && target.is_a?(RDL::Type::Type)
+    return false if [t, target].any? { |x| x.is_a?(RDL::Type::DynamicType) }
+    return false if target.is_a?(RDL::Type::BotType) || target.is_a?(RDL::Type::TopType)
+    return false if t == target
+    le = TypeOperations.leq_nc(t, target)
+    ge = TypeOperations.leq_nc(target, t)
+    return true unless le || ge
+    (le && variance == CONTRAVARIANT) || (ge && variance == COVARIANT)
+  rescue StandardError
+    false
+  end
+
+  # AI generated (2026-11-17): the type of the program's result, as last written (an envref root carries its entry's)
+  def result_type
+    @seed.respond_to?(:ttype) ? @seed.ttype : nil
   end
 
   # AI generated (2026-11-15): record a check made elsewhere (RefineTypesV3 when the program was built)
@@ -232,7 +253,8 @@ class ProgWrapper
           # if program.ttype != @target && (((program.ttype <= @target) && @variance_at_creation == CONTRAVARIANT) || ((@target <= program.ttype) && @variance_at_creation == COVARIANT))  
           # AI altered: %dyn ("not known yet") is <= every type in RDL, so the line above rejected every
           # candidate built from %dyn-typed methods; exempt %dyn so unknown-type programs can be observed
-          if !program.ttype.is_a?(RDL::Type::DynamicType) && program.ttype != @target && (((program.ttype <= @target) && @variance_at_creation == CONTRAVARIANT) || ((@target <= program.ttype) && @variance_at_creation == COVARIANT)) # AI generated
+          # if !program.ttype.is_a?(RDL::Type::DynamicType) && program.ttype != @target && (((program.ttype <= @target) && @variance_at_creation == CONTRAVARIANT) || ((@target <= program.ttype) && @variance_at_creation == COVARIANT)) # AI generated # AI altered (2026-11-17): also unrelated types
+          if ProgWrapper.wrong_type?(program.ttype, @target, @variance_at_creation) # AI generated
             #binding.pry
             ($__rej ||= Hash.new(0))["variance-skip ttype=#{program.ttype} target=#{@target} var=#{@variance_at_creation}"] += 1 if ENV["DBG_DYN"] # INSTRUMENTATION Q2 (AI generated, remove)
             next

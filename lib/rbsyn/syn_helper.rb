@@ -73,9 +73,12 @@ module SynHelper
     # runs out (or the work list empties), so later specs get the types from the whole budget. Log line: INFERENCE SOLVED
     finish_budget = ENV.key?("INFER_FINISH_BUDGET") # AI generated
     target_type = seed_hole.ttype # AI generated (2026-11-08): the return type of the target signature (%bool for conditions)
+    target_variance = seed_hole.variance_at_creation # AI generated (2026-11-17)
     exhaustion = DynArgExhaustion.new(@ctx.type_info) # AI generated: exhaustion of %dyn argument holes (lib/rbsyn/dyn_arg_exhaustion.rb)
     last_watermark = nil # AI generated: smallest program size in the work list at the last exhaustion check
     dropped = Hash.new(0) # AI generated (2026-11-15): programs RefineTypesV3 pruned, by place
+    # AI generated (2026-11-17): after a retype, a program whose result type cannot be the target's is dropped too
+    wrong_type = ->(pw) { ProgWrapper.wrong_type?(pw.result_type, target_type, target_variance) && (dropped["wrong type"] += 1) }
     rescore_dropped = [] # AI generated
     work_list = [seed_hole,]
     basehashlist = []
@@ -478,7 +481,7 @@ module SynHelper
           # O(work list). RESCORE_ALL=1 restores the old behaviour.
           next if prog_wrap.dynamic_components == 0 && !ENV.key?("RESCORE_ALL") # AI generated
           # AI generated (2026-11-15): RefineTypesV3 retypes, rescores and prunes in one pass
-          rescore_dropped << prog_wrap if prog_wrap.stale?(@ctx.type_info) && prog_wrap.retype!(@ctx.type_info)[2] # AI generated
+          rescore_dropped << prog_wrap if prog_wrap.stale?(@ctx.type_info) && (prog_wrap.retype!(@ctx.type_info)[2] || wrong_type.(prog_wrap)) # AI generated
         }
         unless rescore_dropped.empty? # AI generated
           dropped_ids = rescore_dropped.map(&:object_id).to_set # AI generated
@@ -490,7 +493,7 @@ module SynHelper
 
       # AI generated (2026-11-15): new programs were checked when built; one is checked again only if types were recorded
       # since, and dropped if RefineTypesV3 prunes it
-      remainder_holes = remainder_holes.reject { |pw| pw.stale?(@ctx.type_info) && pw.retype!(@ctx.type_info)[2] && (dropped["new"] += 1) } # AI generated
+      remainder_holes = remainder_holes.reject { |pw| pw.stale?(@ctx.type_info) && ((pw.retype!(@ctx.type_info)[2] && (dropped["new"] += 1)) || wrong_type.(pw)) } # AI generated
  
       $__prof_t = __prof_mark(:rescore, $__prof_t) if ENV["DBG_DYN"] # INSTRUMENTATION P (AI generated, remove)
       remainder_holes.push(*effect_needed)
@@ -517,7 +520,7 @@ module SynHelper
         remainder_holes = remainder_holes.flat_map { |prog_wrap| # AI generated
           exhaustion.note(prog_wrap) # AI generated
           replaced = watermark.nil? ? nil : exhaustion.concretize(prog_wrap, watermark) # AI generated
-          replaced.nil? ? [prog_wrap] : replaced.reject { |pw| pw.retype!(@ctx.type_info)[2] && (dropped["concretized"] += 1) } # AI generated
+          replaced.nil? ? [prog_wrap] : replaced.reject { |pw| (pw.retype!(@ctx.type_info)[2] && (dropped["concretized"] += 1)) || wrong_type.(pw) } # AI generated
         } # AI generated
       end # AI generated
       work_list = [*work_list, *remainder_holes].sort_by { |prog_wrap| comparator_key(prog_wrap) } # AI generated
@@ -530,7 +533,7 @@ module SynHelper
           work_list = work_list.flat_map { |prog_wrap| # AI generated
             replaced = exhaustion.concretize(prog_wrap, watermark) # AI generated
             next [prog_wrap] if replaced.nil? # AI generated
-            replaced.reject { |pw| pw.retype!(@ctx.type_info)[2] && (dropped["concretized"] += 1) }.each { |pw| exhaustion.note(pw) } # AI generated
+            replaced.reject { |pw| (pw.retype!(@ctx.type_info)[2] && (dropped["concretized"] += 1)) || wrong_type.(pw) }.each { |pw| exhaustion.note(pw) } # AI generated
           }.sort_by { |prog_wrap| comparator_key(prog_wrap) } # AI generated
           @ctx.logger.debug("Exhaustion watermark #{last_watermark.inspect} -> #{watermark}: concretized #{exhaustion.concretized - before[0]}, dropped #{exhaustion.dropped - before[1]}, work list #{work_list.size}") # AI generated
           last_watermark = watermark # AI generated
