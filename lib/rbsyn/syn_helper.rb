@@ -379,7 +379,16 @@ module SynHelper
           next
         end
         # AI generated (2026-11-15): the programs just run take the types on record, if any were recorded since their last check
-        [prog_wrap, *run_copies].each { |pw| pw.retype!(@ctx.type_info) if pw.stale?(@ctx.type_info) } if add_dyn # AI generated
+        # [prog_wrap, *run_copies].each { |pw| pw.retype!(@ctx.type_info) if pw.stale?(@ctx.type_info) } if add_dyn # AI generated # AI altered (2026-11-17): also drop on prune or a wrong type
+        if add_dyn # AI generated: a pruned or wrong-type program leaves the effect queue and is not considered further
+          dead = [prog_wrap, *run_copies].select { |pw| (pw.stale?(@ctx.type_info) && pw.retype!(@ctx.type_info)[2]) || wrong_type.(pw) } # AI generated
+          unless dead.empty? # AI generated
+            dead_ids = dead.map(&:object_id) # AI generated
+            effect_needed.reject! { |pw| dead_ids.include?(pw.object_id) } # AI generated
+            dropped["after run"] += dead.size # AI generated
+            next if dead_ids.include?(prog_wrap.object_id) && !test_outputs.all?(true) # AI generated: a program that passed every test is still a solution
+          end # AI generated
+        end # AI generated
         # passes all tests
         #debug(Unparser.unparse(prog_wrap.to_ast), "arg1.take(arg2)")
         # if test_outputs.all? true && !add_dyn
