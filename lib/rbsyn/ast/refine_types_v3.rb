@@ -22,7 +22,10 @@ class RefineTypesV3 < ::AST::Processor # AI generated
   require "set"
   attr_reader :errors, :dynamic_components, :drop_reason, :changed
 
-  def initialize(errs, successes)
+  # typed: true in typed mode: recorded failures are not used, and a method of interest that matches no recorded success
+  # is typed from its RDL signature like any other call (AI generated, 2026-11-17)
+  def initialize(errs, successes, typed: false) # AI altered: + typed
+    @typed = typed # AI generated
     update_reset(errs, successes)
   end
 
@@ -151,6 +154,8 @@ class RefineTypesV3 < ::AST::Processor # AI generated
         end
       }
 
+      return rdl_call(rebuilt, mth, trecv, targs) if @typed # AI generated (2026-11-17)
+
       outcome = :pass
       @type_errs[mth].each { |i|
         o = err_outcome(i, signature)
@@ -171,21 +176,26 @@ class RefineTypesV3 < ::AST::Processor # AI generated
       end
       return [:pass, RDL::Type::DynamicType.new, rebuilt]
     else # not a method of interest
-      info = methods_of(trecv)[mth]
-      if info.nil? || info[:type].nil?
-        # the receiver type has no such method: ill-typed, as RefineTypesV2 rejected it (a nil receiver is kept, as there)
-        return failed(rebuilt, "nil receiver ##{mth}") if trecv.to_s == "nil"
-        @drop_reason ||= "no method #{trecv}##{mth}"
-        return [:prune, nil, rebuilt]
-      end
-      begin
-        tret = compute_tout(trecv, info[:type], targs)
-        @dynamic_components += 1 if tret.is_a?(RDL::Type::DynamicType)
-        return [:pass, tret, write(rebuilt, tret)]
-      rescue Exception => e
-        raise e if e.is_a?(Timeout::Error) || (defined?(Timeout::ExitException) && e.is_a?(Timeout::ExitException))
-        return failed(rebuilt, "#{trecv}##{mth} arguments")
-      end
+      rdl_call(rebuilt, mth, trecv, targs) # AI altered (2026-11-17): body moved to rdl_call
+    end
+  end
+
+  # a call typed from its RDL signature (a missing method is ill-typed and prunes)
+  def rdl_call(rebuilt, mth, trecv, targs)
+    info = methods_of(trecv)[mth]
+    if info.nil? || info[:type].nil?
+      # the receiver type has no such method: ill-typed, as RefineTypesV2 rejected it (a nil receiver is kept, as there)
+      return failed(rebuilt, "nil receiver ##{mth}") if trecv.to_s == "nil"
+      @drop_reason ||= "no method #{trecv}##{mth}"
+      return [:prune, nil, rebuilt]
+    end
+    begin
+      tret = compute_tout(trecv, info[:type], targs)
+      @dynamic_components += 1 if tret.is_a?(RDL::Type::DynamicType)
+      [:pass, tret, write(rebuilt, tret)]
+    rescue Exception => e
+      raise e if e.is_a?(Timeout::Error) || (defined?(Timeout::ExitException) && e.is_a?(Timeout::ExitException))
+      failed(rebuilt, "#{trecv}##{mth} arguments")
     end
   end
 

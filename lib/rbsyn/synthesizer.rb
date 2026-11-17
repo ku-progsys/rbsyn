@@ -179,7 +179,7 @@ class Synthesizer
       branches.each { |b| warn "[BR] branch=#{b.to_ast.to_s.gsub(/\s+/, ' ')[0, 250]} ttype=#{b.to_ast.ttype}" } if ENV["DBG_DYN"] # INSTRUMENTATION BR (AI generated, remove)
       # AI generated (2026-11-15): RefineTypesV3 writes the branch condition's types (finished programs, nothing dropped)
       ti = @ctx.type_info # AI generated
-      branches.each { |b| cond << RefineTypesV3.new(*ProgWrapper.checker_records(ti)).process(b.to_ast)[2] } # AI generated # AI altered (2026-11-17): records hidden in typed mode
+      branches.each { |b| cond << ProgWrapper.new_checker(ti).process(b.to_ast)[2] } # AI generated # AI altered (2026-11-17): see ProgWrapper.new_checker
 
       # @ctx.logger.debug("Synthesized branch: #{format_ast(cond.to_ast)}")
       # AI altered: BoolCond#to_ast assumes at least one condition, so an empty one (single spec) is not formatted
