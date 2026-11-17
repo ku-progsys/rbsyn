@@ -463,7 +463,8 @@ module SynHelper
       end
       # <<< INSTRUMENTATION W <<<
       # if newsuccess  # AI altered: new errors also change inferred_errors, so rescore on either
-      if newsuccess || newerror # AI generated
+      # if newsuccess || newerror # AI generated # AI altered (2026-11-17): no rescoring in typed mode
+      if (newsuccess || newerror) && add_dyn # AI generated
         # !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
         # !!! WARNING: UNSAFE CHANGE (AI generated, 2026-10-13). FULL RESCORING WITH RESCORE_TOP=all.                  !!!
         # !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
@@ -502,7 +503,7 @@ module SynHelper
 
       # AI generated (2026-11-15): new programs were checked when built; one is checked again only if types were recorded
       # since, and dropped if RefineTypesV3 prunes it
-      remainder_holes = remainder_holes.reject { |pw| pw.stale?(@ctx.type_info) && ((pw.retype!(@ctx.type_info)[2] && (dropped["new"] += 1)) || wrong_type.(pw)) } # AI generated
+      remainder_holes = remainder_holes.reject { |pw| pw.stale?(@ctx.type_info) && ((pw.retype!(@ctx.type_info)[2] && (dropped["new"] += 1)) || wrong_type.(pw)) } if add_dyn # AI generated # AI altered (2026-11-17): inference only
  
       $__prof_t = __prof_mark(:rescore, $__prof_t) if ENV["DBG_DYN"] # INSTRUMENTATION P (AI generated, remove)
       remainder_holes.push(*effect_needed)

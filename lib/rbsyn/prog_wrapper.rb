@@ -101,7 +101,7 @@ class ProgWrapper
   # Returns [errors, dynamic_components, drop_reason] (drop_reason nil unless the program should be pruned).
   def retype!(type_info)
     @checked_version = type_info.type_version # AI generated: the type info this program was last checked against
-    pass = RefineTypesV3.new(type_info.type_errs, type_info.type_successes)
+    pass = RefineTypesV3.new(*ProgWrapper.checker_records(type_info)) # AI altered (2026-11-17): records hidden in typed mode
     _, new_seed, new_exprs, new_info = pass.retype(@seed, @exprs, @env)
     if pass.changed
       @seed = new_seed
@@ -111,6 +111,19 @@ class ProgWrapper
     end
     @inferred_errors, @dynamic_components = pass.errors, pass.dynamic_components # AI generated
     [pass.errors, pass.dynamic_components, pass.drop_reason]
+  end
+
+  # AI generated (2026-11-17): typed mode is plain RDL typing. Outside inference the methods of interest are hidden from
+  # RefineTypesV3 (no recorded successes or failures, so every call is typed from its RDL signature, which includes the
+  # learned types registered with RDL) and nothing inference-specific prunes.
+  def self.inference_mode?
+    ENV["ADD_DYN"] == "TRUE"
+  end
+
+  # the [failures, successes] RefineTypesV3 checks against: the records while inferring, none in typed mode
+  def self.checker_records(type_info)
+    return [{}, {}] if type_info.nil? || !inference_mode?
+    [type_info.type_errs, type_info.type_successes]
   end
 
   # AI generated (2026-11-17): a program type that cannot be the target's: known (not %dyn) and either unrelated to the
@@ -244,7 +257,7 @@ class ProgWrapper
           # AI generated (2026-11-15): RefineTypesV3 types the new candidate and its env; a program flagged for pruning is
           # dropped here, one of the wrong type by the check below
           ti = @ctx.type_info # AI generated: nil when nothing is inferred
-          v3 = RefineTypesV3.new(ti ? ti.type_errs : {}, ti ? ti.type_successes : {}) # AI generated
+          v3 = RefineTypesV3.new(*ProgWrapper.checker_records(ti)) # AI generated # AI altered (2026-11-17): records hidden in typed mode
           status, program, _, new_info = v3.retype(temp, [], new_env) # AI generated
           new_env.info = new_info # AI generated
           next if status == :prune # AI generated
@@ -254,7 +267,13 @@ class ProgWrapper
           # AI altered: %dyn ("not known yet") is <= every type in RDL, so the line above rejected every
           # candidate built from %dyn-typed methods; exempt %dyn so unknown-type programs can be observed
           # if !program.ttype.is_a?(RDL::Type::DynamicType) && program.ttype != @target && (((program.ttype <= @target) && @variance_at_creation == CONTRAVARIANT) || ((@target <= program.ttype) && @variance_at_creation == COVARIANT)) # AI generated # AI altered (2026-11-17): also unrelated types
-          if ProgWrapper.wrong_type?(program.ttype, @target, @variance_at_creation) # AI generated
+          # if ProgWrapper.wrong_type?(program.ttype, @target, @variance_at_creation) # AI generated # AI altered (2026-11-17): typed mode keeps the original rule
+          wrong = if ProgWrapper.inference_mode? # AI generated
+            ProgWrapper.wrong_type?(program.ttype, @target, @variance_at_creation) # AI generated
+          else # AI generated: the original RbSyn rule
+            program.ttype != @target && (((program.ttype <= @target) && @variance_at_creation == CONTRAVARIANT) || ((@target <= program.ttype) && @variance_at_creation == COVARIANT)) # AI generated
+          end # AI generated
+          if wrong # AI generated
             #binding.pry
             ($__rej ||= Hash.new(0))["variance-skip ttype=#{program.ttype} target=#{@target} var=#{@variance_at_creation}"] += 1 if ENV["DBG_DYN"] # INSTRUMENTATION Q2 (AI generated, remove)
             next
@@ -319,7 +338,7 @@ class ProgWrapper
           extracted = pass2.process(expanded) # AI generated (2026-11-15): RefineTypesV3 in place of RefineTypesV2
           new_env = pass2.env
           ti = @ctx.type_info # AI generated: nil when nothing is inferred
-          v3 = RefineTypesV3.new(ti ? ti.type_errs : {}, ti ? ti.type_successes : {}) # AI generated
+          v3 = RefineTypesV3.new(*ProgWrapper.checker_records(ti)) # AI generated # AI altered (2026-11-17): records hidden in typed mode
           status, program, _, new_info = v3.retype(extracted, [], new_env) # AI generated
           new_env.info = new_info # AI generated
           next if status == :prune # AI generated
