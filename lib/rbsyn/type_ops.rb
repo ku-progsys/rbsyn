@@ -226,13 +226,40 @@ module TypeOperations
     
   end
 
+  # AI generated (2026-11-17): a signature accepts a call when the argument count fits (optional and rest arguments
+  # allowed) and each argument is at or below the declared one; type variables, computed types and %dyn accept anything
+  def sig_accepts?(t, targs)
+    return true unless t.respond_to?(:args)
+    formals = t.args
+    rest = formals.find { |f| f.is_a?(RDL::Type::VarargType) }
+    required = formals.count { |f| !f.is_a?(RDL::Type::OptionalType) && !f.is_a?(RDL::Type::VarargType) }
+    return false if targs.size < required || (rest.nil? && targs.size > formals.size)
+    targs.each_with_index.all? { |a, i|
+      f = formals[i]
+      f = rest if f.nil? || f.is_a?(RDL::Type::VarargType)
+      f = f.type if f.is_a?(RDL::Type::OptionalType) || f.is_a?(RDL::Type::VarargType)
+      next true if f.is_a?(RDL::Type::VarType) || f.is_a?(RDL::Type::ComputedType) || f.is_a?(RDL::Type::DynamicType)
+      next true if !a.is_a?(RDL::Type::Type) || a.is_a?(RDL::Type::DynamicType)
+      TypeOperations.leq_nc(a, f)
+    }
+  rescue StandardError
+    false
+  end
+
+  def nil_ret?(t) # AI generated
+    (t.is_a?(RDL::Type::SingletonType) && t.val.nil?) || (t.is_a?(RDL::Type::NominalType) && t.name == "NilClass")
+  end
+
   def compute_tout(trec, tmethod, targs)
 
     # TODO: we use only the first definition, ignoring overloaded method definitions
     # BR: Note: this might be where our problem of duplicates is happening. 
     # BR: Updated to include overloaded method definitions.  
     
-    tmethod.each do |t|
+    # tmethod.each do |t| # AI altered (2026-11-17): the first signature that accepts the arguments, nil results last
+    fits = tmethod.select { |t| sig_accepts?(t, targs) } # AI generated
+    ordered = (fits.empty? ? tmethod : fits).each_with_index.sort_by { |t, i| [nil_ret?(t.ret) ? 1 : 0, i] }.map(&:first) # AI generated: none fits: as before
+    ordered.each do |t| # AI generated
 
       # begin
       #   #BR: TODO force this next statement to respect variance. 
