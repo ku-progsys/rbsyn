@@ -386,7 +386,7 @@ module SynHelper
             dead_ids = dead.map(&:object_id) # AI generated
             effect_needed.reject! { |pw| dead_ids.include?(pw.object_id) } # AI generated
             dropped["after run"] += dead.size # AI generated
-            next if dead_ids.include?(prog_wrap.object_id) && !test_outputs.all?(true) # AI generated: a program that passed every test is still a solution
+            next if dead_ids.include?(prog_wrap.object_id) # AI generated: dropped even if it passed every test (a wrong type may not survive branching)
           end # AI generated
         end # AI generated
         # passes all tests
