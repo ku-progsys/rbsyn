@@ -32,3 +32,18 @@ method. Do this before item 5.
     (a plain class, not below other types), merge `X` and `NA` into the union `X or NA`, treat `NA` like nil in the
     checker's nil carve-out. Risk: the typed search would no longer put a nullable result where `X` is expected
     (a search change, needs a before/after comparison). (2026-11-15)
+10. Make success merging independent of the order traces arrive (`consolidate_type_successes`, `infer_types.rb`). A new
+   trace merges into the first comparable record only, so redundant records can remain: successes on Integer, Float,
+   Numeric give {Numeric, Float} in that order but {Numeric} if Numeric comes first. Compare a new record against all
+   existing records and remove every record it makes redundant. The paper will describe merging as order-independent,
+   so this must be done before submission. (Noted 2026-11-15.)
+11. Paper, not code: describe the `RefineTypesV3` check in `ProgWrapper#build_candidates` as part of generation (it
+   types each new candidate with the learned records, and drops one that is pruned). It is intended: it serves
+   double duty as retyping. Algorithm 1 in the paper leaves it inside Expand. (Noted 2026-11-16.)
+12. Inventory of errors: list every error class and message shape thrown while running candidates (all 21 original
+    benchmarks), with counts, and for each say what inference currently does with it: method missing (ALL / ComplexError),
+    wildcard blame from a named class (ANY / AnyKeysHash), wrong-key no-go, type-level prune, merely counted, or not
+    exploited at all. Mark the unexploited ones that could feed new rules or the speculative-errors branch (e.g.
+    `TypeError: can't cast Class`, ActiveRecord's "pass the id" ArgumentError, `missing keyword`, NOT NULL / validation
+    errors that say a key or setter is required). The scratchpad harnesses msg_tally.rb / survey.rb already collect the
+    messages per run. (Noted 2026-11-17.)
