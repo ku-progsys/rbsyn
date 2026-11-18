@@ -309,7 +309,7 @@ class Synthesizer
     begin
       @ctx.logger.debug("Inferring Types with #{inference_iterations*(@ctx.moi.size)} iterations")
       generate(new_program_seed, [precond], [postcond], false, add_dyn: true, type_search_depth: (@ctx.moi.size)*inference_iterations)
-    rescue NameError => e
+    rescue InferenceTimeout => e # AI altered (2026-11-18): was NameError
       @ctx.logger.debug("Inference Complete")
       print_inferred_types()
       generate(new_program_seed, [precond], [postcond], false, add_dyn: false)
@@ -333,7 +333,7 @@ class Synthesizer
     begin
       @ctx.logger.debug("Inferring Types for branch search with #{inference_iterations*(@ctx.moi.size)} iterations")
       generate(new_branch_seed, [precond], [TRUE_POSTCOND], true, add_dyn: true, type_search_depth: (@ctx.moi.size)*inference_iterations)
-    rescue NameError => e
+    rescue InferenceTimeout => e # AI altered (2026-11-18): was NameError
       @ctx.logger.debug("Inference Complete, resuming branch search")
       generate(new_branch_seed, [precond], [TRUE_POSTCOND], true)
     end

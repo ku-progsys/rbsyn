@@ -106,10 +106,10 @@ module SynHelper
           @ctx.logger.debug("INFERENCE SOLVED: budget finished at #{counter}, returning #{correct_progs.size} kept solution(s)") # AI generated
           return return_all ? correct_progs : correct_progs.first # AI generated
         end # AI generated
-        raise NameError, "done checking for types at count: #{counter}" unless sweep_mode # AI generated: old path
+        raise InferenceTimeout, "done checking for types at count: #{counter}" unless sweep_mode # AI altered (2026-11-18): was NameError
         swept = work_list.select { |prog_wrap| prog_wrap.dynamic_components > 0 } # AI generated
         if swept.size == work_list.size # AI generated: nothing typed to continue with, fall back to the restart path
-          raise NameError, "done checking for types at count: #{counter} (sweep left no typed candidates)" # AI generated
+          raise InferenceTimeout, "done checking for types at count: #{counter} (sweep left no typed candidates)" # AI altered (2026-11-18): was NameError
         end
         # >>> INSTRUMENTATION SW (AI generated, remove) >>>
         if ENV["DBG_DYN"]
@@ -743,7 +743,7 @@ module SynHelper
     end
     begin
       generate(seed_builder.call, preconds, postconds, return_all, add_dyn: true, type_search_depth: budget)
-    rescue NameError
+    rescue InferenceTimeout # AI altered (2026-11-18): was NameError
       @ctx.logger.debug("#{label}: inference complete, resuming typed search")
       generate(seed_builder.call, preconds, postconds, return_all)
     end

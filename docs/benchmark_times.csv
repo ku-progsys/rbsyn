@@ -40,3 +40,24 @@ date,benchmark,config,timeout_s,result,test_time_s,peak_mb,notes,log
 2026-10-20,gitlab/discussion_build,INFO_ORDER=off ITERS=76,1200,TIMEOUT,1200.01,235,inference 17:48:39 17:49:00 ; Timeout::Error: execution expired /home/bryanr/.rbenv/versions/3.2.2/lib/ruby/gems/3.2.0/gems/timeout-0.4.2/lib/timeout.,long_esc1020_s3/gitlab_discussion_build.log
 2026-10-20,synthetic/overview_example,INFO_ORDER=off ITERS=76,1200,TIMEOUT,1200.12,727,inference 17:48:51 18:03:25 ; Timeout::Error: execution expired /home/bryanr/.rbenv/versions/3.2.2/lib/ruby/gems/3.2.0/gems/timeout-0.4.2/lib/timeout.,long_esc1020_s3/synthetic_overview_example.log
 2026-10-20,synthetic/merge,INFO_ORDER=off ITERS=76,1200,TIMEOUT,1200.02,232,inference 18:07:35 18:07:37 ; Timeout::Error: execution expired /home/bryanr/.rbenv/versions/3.2.2/lib/ruby/gems/3.2.0/gems/timeout-0.4.2/lib/timeout.,long_esc1020_s3/synthetic_merge.log
+2026-11-18,synthetic/false,bench ,1200,PASS,0.02,,inference ,long_full1118/synthetic_false.log
+2026-11-18,synthetic/lvar,bench ,1200,PASS,0.02,,inference ,long_full1118/synthetic_lvar.log
+2026-11-18,synthetic/branch,bench ,1200,PASS,6.89,,inference 10:38:49 10:38:50 ,long_full1118/synthetic_branch.log
+2026-11-18,synthetic/method_chain,bench ,1200,PASS,1.75,,inference 10:38:58 10:38:58 ,long_full1118/synthetic_method_chain.log
+2026-11-18,synthetic/merge,bench ,1200,NO_CANDIDATES,442.13,282,inference 10:38:54 10:38:54 ; RbSynError: No candidates found ,long_full1118/synthetic_merge.log
+2026-11-18,synthetic/user_exists,bench ,1200,PASS,1.79,,inference 10:46:18 10:46:18 ,long_full1118/synthetic_user_exists.log
+2026-11-18,discourse/activate,bench ,1200,NO_CANDIDATES,0.99,,inference 10:46:22 10:46:22 ; RbSynError: No candidates found ,long_full1118/discourse_activate.log
+2026-11-18,discourse/check_site_contact_username,bench ,1200,PASS,206.33,411,inference 10:46:26 10:46:28 ,long_full1118/discourse_check_site_contact_username.log
+2026-11-18,synthetic/overview_example,bench ,1200,TIMEOUT,1200.01,575,inference 10:39:02 10:41:47 ; Timeout::Error: execution expired /home/bryanr/.rbenv/versions/3.2.2/lib/ruby/gems/3.2.0/gems/timeout-0.4.2/lib/timeout.,long_full1118/synthetic_overview_example.log
+2026-11-18,discourse/set_random_avatar,bench ,1200,SKIP,0.00,,inference ; ,long_full1118/discourse_set_random_avatar.log
+2026-11-18,discourse/unstage_user,bench ,1200,NO_CANDIDATES,4.62,,inference 10:59:06 10:59:11 ; RbSynError: No candidates found ,long_full1118/discourse_unstage_user.log
+2026-11-18,discourse/update_last_seen,bench ,1200,SKIP,0.00,,inference ; ,long_full1118/discourse_update_last_seen.log
+2026-11-18,gitlab/issue_close,bench ,1200,PASS,0.57,,inference 10:59:14 10:59:15 ,long_full1118/gitlab_issue_close.log
+2026-11-18,gitlab/issue_reopen,bench ,1200,PASS,3.00,,inference 10:59:17 10:59:19 ,long_full1118/gitlab_issue_reopen.log
+2026-11-18,gitlab/discussion_build,bench ,1200,NO_CANDIDATES,1.26,,inference 10:59:23 10:59:24 ; RbSynError: No candidates found ,long_full1118/gitlab_discussion_build.log
+2026-11-18,gitlab/todo_update_state,bench ,1200,SKIP,0.00,,inference ; ,long_full1118/gitlab_todo_update_state.log
+2026-11-18,diaspora/invitation_code_use,bench ,1200,PASS,0.20,,inference 10:59:29 ,long_full1118/diaspora_invitation_code_use.log
+2026-11-18,discourse/clear_global_notice_if_needed,bench ,1200,TIMEOUT,1200.10,591,STALLED_IN_INFERENCE; inference 10:49:55 ; Timeout::Error: execution expired /home/bryanr/.rbenv/versions/3.2.2/lib/ruby/gems/3.2.0/gems/timeout-0.4.2/lib/timeout.,long_full1118/discourse_clear_global_notice_if_needed.log
+2026-11-18,diaspora/user_confirm_email,bench ,1200,PASS,64.98,181,inference 11:10:11 11:10:13 ,long_full1118/diaspora_user_confirm_email.log
+2026-11-18,diaspora/user_process_invite_acceptence,bench ,1200,PASS,0.76,,inference 11:11:17 11:11:17 ,long_full1118/diaspora_user_process_invite_acceptence.log
+2026-11-18,diaspora/pod_schedule_check_if_needed,bench ,1200,TIMEOUT,1200.01,754,STALLED_IN_INFERENCE; inference 10:59:31 10:59:31 ; Timeout::Error: execution expired /home/bryanr/.rbenv/versions/3.2.2/lib/ruby/gems/3.2.0/gems/timeout-0.4.2/lib/timeout.,long_full1118/diaspora_pod_schedule_check_if_needed.log
