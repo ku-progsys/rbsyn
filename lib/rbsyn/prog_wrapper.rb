@@ -427,7 +427,7 @@ class ProgWrapper
           v2.fetch(:write, ['']).each { |weff|
             if cls.include?("DynamicType")
               save_cls = cls
-              cls = "BasicObject"
+              cls = RDL::Util.has_singleton_marker(cls) ? RDL::Util.add_singleton_marker("BasicObject") : "BasicObject" # AI altered (2026-11-18): keep the class-method marker (self.confirm was filed as an instance method)
               flag = true
               # binding.pry
             end
