@@ -184,6 +184,13 @@ class RefineTypesV3 < ::AST::Processor # AI generated
       @drop_reason ||= "no method #{trecv}##{mth}"
       return [:prune, nil, rebuilt]
     end
+    # AI generated (2026-11-17): in typed mode, a call whose signatures all have a plain result keeps the type
+    # construction gave it (no signature choice, no subtype tests); only a computed, self, type-variable or generic result
+    # depends on the filled-in arguments, which is what RbSyn's refine pass recomputed
+    if !ProgWrapper.inference_mode? && rebuilt.is_a?(TypedNode) && rebuilt.ttype.is_a?(RDL::Type::Type) &&
+       info[:type].none? { |t| dependent_type?(t.ret) }
+      return [:pass, rebuilt.ttype, rebuilt]
+    end
     begin
       tret = compute_tout(trecv, info[:type], targs)
       @dynamic_components += 1 if tret.is_a?(RDL::Type::DynamicType)
@@ -191,6 +198,17 @@ class RefineTypesV3 < ::AST::Processor # AI generated
     rescue Exception => e
       raise e if e.is_a?(Timeout::Error) || (defined?(Timeout::ExitException) && e.is_a?(Timeout::ExitException))
       failed(rebuilt, "#{trecv}##{mth} arguments")
+    end
+  end
+
+  # AI generated (2026-11-17): a result type that depends on the call's arguments or receiver
+  def dependent_type?(t)
+    case t
+    when RDL::Type::ComputedType, RDL::Type::VarType then true
+    when RDL::Type::GenericType then t.params.any? { |x| dependent_type?(x) }
+    when RDL::Type::UnionType then t.types.any? { |x| dependent_type?(x) }
+    when RDL::Type::OptionalType then dependent_type?(t.type)
+    else false
     end
   end
 
