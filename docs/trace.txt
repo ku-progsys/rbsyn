@@ -1,0 +1,1044 @@
+user_exists (original RbSyn benchmark, synthetic/user_exists_benchmark.rb): annotated trace
+Recorded 2026-11-17 on dirtycode at 14008a9, with a trace harness loaded from outside the repo (no code changed).
+The benchmark passed in 1.8 s with the harness attached. Everything below is observed in the trace.
+
+Benchmark: synthesize username_exists?(String) -> %bool. Method of interest: exists? (declared only as a %dyn
+placeholder on the class side). Components: User, UserEmail, and named-argument keys id, name, username, password,
+staged, active, admin, moderator. Two specs: "returns false when user doesn't exist" and "returns true when user exists".
+
+THE SEARCHES
+  #  search                       mode                      result
+  1  spec 1 program               inference                 solved: false
+  2  spec 1 branch condition      inference, 19 iterations  no solution
+  3  spec 1 branch condition      typed                     !(!(arg0))
+  4  spec 2 program               typed                     true
+  5  spec 2 branch condition      typed                     User.exists?(username: arg0)
+  6  merge condition              typed, 19 iterations      no solution (switches to inference)
+  7  merge condition              inference, 19 iterations  no solution
+  8  merge condition              typed                     !(User.exists?(username: arg0))
+Searches 2-3 and 6-8 have the shape "inference does not solve, typed does". In search 8 the typed search finds the
+real exists? call using the signature learned at step 12 of search 2.
+
+SEARCH 2 STEP BY STEP (spec 1 branch condition; inference; target true or false; budget 19)
+A step is one expansion of the program at the front of the work list; it equals the search's iteration counter.
+
+Steps 1-2   expand ?  (hole: true or false)                     builds the first candidates
+Step 3      expand ?.exists?(?)  (holes: receiver User, argument %dyn)
+            runs User.exists?(arg0), (User), (UserEmail), (true), (false)
+            new successes: User#exists?(String), (User), (UserEmail), (true or false), each -> true or false
+Step 4      same with receiver UserEmail: the same four successes for UserEmail
+Steps 5-6,  User.exists?(?) / UserEmail.exists?(?) with a %dyn or %dyn-hash argument hole: nothing run,
+8-9         only expanded into children
+Step 7      expand !?  (hole: String); runs !(arg0); nothing recorded (! is not a method of interest)
+Step 10     expand User.exists?(id: ?)  (hole: %dyn)
+            new successes: exists?({id: ?String}), ({id: ?User}), ({id: ?UserEmail}), ({id: ?(true or false)})
+Step 11     expand User.exists?(name: ?)  (hole: %dyn)
+            User.exists?(name: arg0)  -> widening merge: {id: ?String} + {name: ?String} => {id: ?String, name: ?String}
+            User.exists?(name: User)  -> FAILURE (not method missing): TypeError: can't cast Class
+                                         recorded as exists?({name: ?User, ANY})  (only that key blamed)
+            User.exists?(name: true)  -> disjoint-key merge: {id: ?User} + {name: ?(true or false)}
+                                         => {id: ?User, name: ?(true or false)}
+Steps 12-17 expand User.exists?(username: / password: / staged: / active: / admin: / moderator: ?)
+            same pattern: every key widens the merged signatures; username:/password: with a class value fail with
+            "can't cast Class". Step 12 learns {..., username: ?String}, which the final condition uses.
+Step 18     expand UserEmail.exists?(id: ?): new UserEmail hash successes
+Step 19     expand UserEmail.exists?(name: ?)  (hole: %dyn)
+            UserEmail.exists?(name: arg0)  -> FAILURE (not method missing): ActiveRecord::StatementInvalid:
+                                              no such column: user_emails.name
+                                              recorded as UserEmail#exists?({name: ANY, ANY})  (the key fails for any value)
+            UserEmail.exists?(name: User)  -> TypeError: can't cast Class, new record
+            UserEmail.exists?(name: true), (name: false) -> FAILURE MERGE: absorbed by the {name: ANY, ANY} record
+Step 19     the new failure triggers a rescore of the front of the work list:
+(rescore)   4 PRUNES, each passing UserEmail.exists? a hash with a name key, an exact match of {name: ANY}:
+              User.exists?(?.exists?(?))
+              UserEmail.exists?(?.exists?(?))
+              UserEmail.exists?(?)
+              UserEmail.exists?(name: ?)
+Budget reached at 19 with no solution. Search 3 (typed) then finds !(!(arg0)) after 35 runs.
+
+MERGE CONDITION (searches 6-8)
+Search 6 (typed, 19 iterations): no condition.
+Search 7 (inference): 2 DEPRIORITIZED programs, both ?.exists?(?) with receiver and argument still holes, built with
+  an error count of 1: kept, but sorted behind clean programs, and so is everything that would be built from them.
+  Its runs only re-record successes already covered. No solution in 19.
+Search 8 (typed): finds !(User.exists?(username: arg0)), typed from the signature learned at step 12 of search 2.
+
+CAVEATS
+- The failure merge only shows a new trace absorbed by an existing record; no failure record is narrowed in this run.
+- The two deprioritized programs still have holes; deprioritizing a hole pushes back everything built from it.
+- merge_hash merges hashes with no keys in common ({id: ?User} + {name: ?(true or false)}). Every key is optional,
+  so the merged signature still covers each call seen; it only adds the combination of both keys, never run.
+
+LEGEND FOR THE RAW TRACE
+  SEARCH   a search starts or ends (mode, target, budget, result)
+  ITER     an expansion: program and the types of its holes (the iteration number did not print: count ITER lines)
+  RUN      a candidate run (inference runs are instrumented; typed runs use the plain executor, nothing recorded)
+  SUCCESS  a recorded success and what it did to the method's signatures (new / merged / covered)
+  FAIL     a recorded failure, its message, and what it did to the failure records (new / merged / covered)
+  LEARN    a learned signature registered with RDL
+  CHECK    RefineTypesV3 marked a call fail or prune (first 3 of each distinct call)
+  PRUNE    a program dropped by RefineTypesV3
+  DEPRIO   a kept program that carries a failure count
+  (lines starting SELECT are the second line of a multi-line SQL error message)
+
+RAW TRACE
+SEARCH 1 start (Synthesizer): inference (budget 19), target true or false
+ITER  expand (type): (hole 0 {:variance=>:-})  holes: [true or false]  errors=0 dyn=0
+RUN (inference) [iter 1] true
+RUN (inference) [iter 1] false
+SEARCH 1 end: found false
+SEARCH 2 start (Synthesizer): inference (budget 19), target true or false
+ITER  expand (type): (hole 0 {:bool_consts=>false})  holes: [true or false]  errors=0 dyn=0
+ITER  expand (type): (hole 1 {:hash_depth=>0, :method_arg=>false, :variance=>:+})  holes: [true or false]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, %dyn]  errors=0 dyn=2
+RUN (inference) [iter 3] (User.exists?(arg0)); 
+LEARN User#exists?(String) -> false or true
+SUCCESS User#exists?(String) -> false or true  [new signature]  from: (User.exists?(arg0)); 
+RUN (inference) [iter 3] (User.exists?(User)); 
+LEARN User#exists?(User) -> true or false
+SUCCESS User#exists?(User) -> true or false  [new signature]  from: (User.exists?(User)); 
+RUN (inference) [iter 3] (User.exists?(UserEmail)); 
+LEARN User#exists?(UserEmail) -> true or false
+SUCCESS User#exists?(UserEmail) -> true or false  [new signature]  from: (User.exists?(UserEmail)); 
+RUN (inference) [iter 3] (User.exists?(true)); 
+LEARN User#exists?(true or false) -> true or false
+SUCCESS User#exists?(true or false) -> true or false  [new signature]  from: (User.exists?(true)); 
+RUN (inference) [iter 3] (User.exists?(false)); 
+SUCCESS User#exists?(true or false) -> true or false  [covered by an existing signature]  from: (User.exists?(false)); 
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [UserEmail, %dyn]  errors=0 dyn=2
+RUN (inference) [iter 4] (UserEmail.exists?(arg0)); 
+LEARN UserEmail#exists?(String) -> false or true
+SUCCESS UserEmail#exists?(String) -> false or true  [new signature]  from: (UserEmail.exists?(arg0)); 
+RUN (inference) [iter 4] (UserEmail.exists?(User)); 
+LEARN UserEmail#exists?(User) -> true or false
+SUCCESS UserEmail#exists?(User) -> true or false  [new signature]  from: (UserEmail.exists?(User)); 
+RUN (inference) [iter 4] (UserEmail.exists?(UserEmail)); 
+LEARN UserEmail#exists?(UserEmail) -> true or false
+SUCCESS UserEmail#exists?(UserEmail) -> true or false  [new signature]  from: (UserEmail.exists?(UserEmail)); 
+RUN (inference) [iter 4] (UserEmail.exists?(true)); 
+LEARN UserEmail#exists?(true or false) -> true or false
+SUCCESS UserEmail#exists?(true or false) -> true or false  [new signature]  from: (UserEmail.exists?(true)); 
+RUN (inference) [iter 4] (UserEmail.exists?(false)); 
+SUCCESS UserEmail#exists?(true or false) -> true or false  [covered by an existing signature]  from: (UserEmail.exists?(false)); 
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?%dyn, name: ?%dyn, username: ?%dyn, password: ?%dyn, staged: ?%dyn, active: ?%dyn, admin: ?%dyn, moderator: ?%dyn }]  errors=0 dyn=1
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [UserEmail, { id: ?%dyn, name: ?%dyn, username: ?%dyn, password: ?%dyn, staged: ?%dyn, active: ?%dyn, admin: ?%dyn, moderator: ?%dyn }]  errors=0 dyn=1
+ITER  expand (type): (send (begin (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true})) :!)  holes: [String]  errors=0 dyn=0
+RUN (inference) [iter 7] !(arg0)
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hole 1 {:hash_depth=>0, :method_arg=>true, :variance  holes: [%dyn]  errors=0 dyn=2
+ITER  expand (type): (begin (send (lvar UserEmail(id: integer, email: string, primary: boolean, user_id: integer)) :exists? (hole 1 {:hash_depth=>0, :method_arg=>true, :variance=>:+})))  holes: [%dyn]  errors=0 dyn=2
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :id) (hole 0 {:hash_depth=>1})))))  holes: [%dyn]  errors=0 dyn=2
+RUN (inference) [iter 10] (User.exists?(id: arg0)); 
+LEARN User#exists?({ id: ?String }) -> true or false
+SUCCESS User#exists?({ id: ?String }) -> true or false  [new signature]  from: (User.exists?(id: arg0)); 
+RUN (inference) [iter 10] (User.exists?(id: User)); 
+LEARN User#exists?({ id: ?User }) -> true or false
+SUCCESS User#exists?({ id: ?User }) -> true or false  [new signature]  from: (User.exists?(id: User)); 
+RUN (inference) [iter 10] (User.exists?(id: UserEmail)); 
+LEARN User#exists?({ id: ?UserEmail }) -> true or false
+SUCCESS User#exists?({ id: ?UserEmail }) -> true or false  [new signature]  from: (User.exists?(id: UserEmail)); 
+RUN (inference) [iter 10] (User.exists?(id: true)); 
+LEARN User#exists?({ id: ?(true or false) }) -> true or false
+SUCCESS User#exists?({ id: ?(true or false) }) -> true or false  [new signature]  from: (User.exists?(id: true)); 
+RUN (inference) [iter 10] (User.exists?(id: false)); 
+SUCCESS User#exists?({ id: ?(true or false) }) -> true or false  [covered by an existing signature]  from: (User.exists?(id: false)); 
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :name) (hole 0 {:hash_depth=>1})))))  holes: [%dyn]  errors=0 dyn=2
+RUN (inference) [iter 11] (User.exists?(name: arg0)); 
+LEARN User#exists?({ id: ?String, name: ?String }) -> true or false
+LEARN User#exists?({ id: ?String, name: ?String }) -> true or false
+SUCCESS User#exists?({ name: ?String }) -> true or false  [merged: User#exists?({ id: ?String }) -> true or false  =>  User#exists?({ id: ?String, name: ?String }) -> true or false]  from: (User.exists?(name: arg0)); 
+RUN (inference) [iter 11] (User.exists?(name: User)); 
+FAIL User#exists?({ name: ?User, ANY })  TypeError: can't cast Class  [new failure record User#exists?({ name: ?User, ANY })]  from: (User.exists?(name: User)); 
+RUN (inference) [iter 11] (User.exists?(name: UserEmail)); 
+FAIL User#exists?({ name: ?UserEmail, ANY })  TypeError: can't cast Class  [new failure record User#exists?({ name: ?UserEmail, ANY })]  from: (User.exists?(name: UserEmail)); 
+RUN (inference) [iter 11] (User.exists?(name: true)); 
+LEARN User#exists?({ id: ?User, name: ?(false or true) }) -> true or false
+LEARN User#exists?({ id: ?User, name: ?(false or true) }) -> true or false
+SUCCESS User#exists?({ name: ?(false or true) }) -> true or false  [merged: User#exists?({ id: ?User }) -> true or false  =>  User#exists?({ id: ?User, name: ?(false or true) }) -> true or false]  from: (User.exists?(name: true)); 
+RUN (inference) [iter 11] (User.exists?(name: false)); 
+LEARN User#exists?({ id: ?UserEmail, name: ?(false or true) }) -> true or false
+LEARN User#exists?({ id: ?UserEmail, name: ?(false or true) }) -> true or false
+SUCCESS User#exists?({ name: ?(false or true) }) -> true or false  [merged: User#exists?({ id: ?UserEmail }) -> true or false  =>  User#exists?({ id: ?UserEmail, name: ?(false or true) }) -> true or false]  from: (User.exists?(name: false)); 
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :username) (hole 0 {:hash_depth=>1})  holes: [%dyn]  errors=0 dyn=2
+RUN (inference) [iter 12] (User.exists?(username: arg0)); 
+LEARN User#exists?({ id: ?(true or false), username: ?String }) -> true or false
+LEARN User#exists?({ id: ?(true or false), username: ?String }) -> true or false
+SUCCESS User#exists?({ username: ?String }) -> true or false  [merged: User#exists?({ id: ?(true or false) }) -> true or false  =>  User#exists?({ id: ?(true or false), username: ?String }) -> true or false]  from: (User.exists?(username: arg0)); 
+RUN (inference) [iter 12] (User.exists?(username: User)); 
+FAIL User#exists?({ username: ?User, ANY })  TypeError: can't cast Class  [new failure record User#exists?({ username: ?User, ANY })]  from: (User.exists?(username: User)); 
+RUN (inference) [iter 12] (User.exists?(username: UserEmail)); 
+FAIL User#exists?({ username: ?UserEmail, ANY })  TypeError: can't cast Class  [new failure record User#exists?({ username: ?UserEmail, ANY })]  from: (User.exists?(username: UserEmail)); 
+RUN (inference) [iter 12] (User.exists?(username: true)); 
+LEARN User#exists?({ id: ?String, name: ?String, username: ?(false or true) }) -> true or false
+LEARN User#exists?({ id: ?String, name: ?String, username: ?(false or true) }) -> true or false
+SUCCESS User#exists?({ username: ?(false or true) }) -> true or false  [merged: User#exists?({ id: ?String, name: ?String }) -> true or false  =>  User#exists?({ id: ?String, name: ?String, username: ?(false or true) }) -> true or false]  from: (User.exists?(username: true)); 
+RUN (inference) [iter 12] (User.exists?(username: false)); 
+LEARN User#exists?({ id: ?User, name: ?(true or false), username: ?(false or true) }) -> true or false
+LEARN User#exists?({ id: ?User, name: ?(true or false), username: ?(false or true) }) -> true or false
+SUCCESS User#exists?({ username: ?(false or true) }) -> true or false  [merged: User#exists?({ id: ?User, name: ?(true or false) }) -> true or false  =>  User#exists?({ id: ?User, name: ?(true or false), username: ?(false or true) }) -> true or false]  from: (User.exists?(username: false)); 
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :password) (hole 0 {:hash_depth=>1})  holes: [%dyn]  errors=0 dyn=2
+RUN (inference) [iter 13] (User.exists?(password: arg0)); 
+LEARN User#exists?({ id: ?UserEmail, name: ?(false or true), password: ?String }) -> true or false
+LEARN User#exists?({ id: ?UserEmail, name: ?(false or true), password: ?String }) -> true or false
+SUCCESS User#exists?({ password: ?String }) -> true or false  [merged: User#exists?({ id: ?UserEmail, name: ?(false or true) }) -> true or false  =>  User#exists?({ id: ?UserEmail, name: ?(false or true), password: ?String }) -> true or false]  from: (User.exists?(password: arg0)); 
+RUN (inference) [iter 13] (User.exists?(password: User)); 
+FAIL User#exists?({ password: ?User, ANY })  TypeError: can't cast Class  [new failure record User#exists?({ password: ?User, ANY })]  from: (User.exists?(password: User)); 
+RUN (inference) [iter 13] (User.exists?(password: UserEmail)); 
+FAIL User#exists?({ password: ?UserEmail, ANY })  TypeError: can't cast Class  [new failure record User#exists?({ password: ?UserEmail, ANY })]  from: (User.exists?(password: UserEmail)); 
+RUN (inference) [iter 13] (User.exists?(password: true)); 
+LEARN User#exists?({ id: ?(true or false), username: ?String, password: ?(false or true) }) -> true or false
+LEARN User#exists?({ id: ?(true or false), username: ?String, password: ?(false or true) }) -> true or false
+SUCCESS User#exists?({ password: ?(false or true) }) -> true or false  [merged: User#exists?({ id: ?(true or false), username: ?String }) -> true or false  =>  User#exists?({ id: ?(true or false), username: ?String, password: ?(false or true) }) -> true or false]  from: (User.exists?(password: true)); 
+RUN (inference) [iter 13] (User.exists?(password: false)); 
+LEARN User#exists?({ id: ?String, name: ?String, username: ?(true or false), password: ?(false or true) }) -> true or false
+LEARN User#exists?({ id: ?String, name: ?String, username: ?(true or false), password: ?(false or true) }) -> true or false
+SUCCESS User#exists?({ password: ?(false or true) }) -> true or false  [merged: User#exists?({ id: ?String, name: ?String, username: ?(true or false) }) -> true or false  =>  User#exists?({ id: ?String, name: ?String, username: ?(true or false), password: ?(false or true) }) -> true or false]  from: (User.exists?(password: false)); 
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :staged) (hole 0 {:hash_depth=>1})))  holes: [%dyn]  errors=0 dyn=2
+RUN (inference) [iter 14] (User.exists?(staged: arg0)); 
+LEARN User#exists?({ id: ?User, name: ?(true or false), username: ?(false or true), staged: ?String }) -> true or false
+LEARN User#exists?({ id: ?User, name: ?(true or false), username: ?(false or true), staged: ?String }) -> true or false
+SUCCESS User#exists?({ staged: ?String }) -> true or false  [merged: User#exists?({ id: ?User, name: ?(true or false), username: ?(false or true) }) -> true or false  =>  User#exists?({ id: ?User, name: ?(true or false), username: ?(false or true), staged: ?String }) -> true or false]  from: (User.exists?(staged: arg0)); 
+RUN (inference) [iter 14] (User.exists?(staged: User)); 
+LEARN User#exists?({ id: ?UserEmail, name: ?(false or true), password: ?String, staged: ?User }) -> true or false
+LEARN User#exists?({ id: ?UserEmail, name: ?(false or true), password: ?String, staged: ?User }) -> true or false
+SUCCESS User#exists?({ staged: ?User }) -> true or false  [merged: User#exists?({ id: ?UserEmail, name: ?(false or true), password: ?String }) -> true or false  =>  User#exists?({ id: ?UserEmail, name: ?(false or true), password: ?String, staged: ?User }) -> true or false]  from: (User.exists?(staged: User)); 
+RUN (inference) [iter 14] (User.exists?(staged: UserEmail)); 
+LEARN User#exists?({ id: ?(true or false), username: ?String, password: ?(true or false), staged: ?UserEmail }) -> true or false
+LEARN User#exists?({ id: ?(true or false), username: ?String, password: ?(true or false), staged: ?UserEmail }) -> true or false
+SUCCESS User#exists?({ staged: ?UserEmail }) -> true or false  [merged: User#exists?({ id: ?(true or false), username: ?String, password: ?(true or false) }) -> true or false  =>  User#exists?({ id: ?(true or false), username: ?String, password: ?(true or false), staged: ?UserEmail }) -> true or false]  from: (User.exists?(staged: UserEmail)); 
+RUN (inference) [iter 14] (User.exists?(staged: true)); 
+LEARN User#exists?({ id: ?String, name: ?String, username: ?(true or false), password: ?(true or false), staged: ?(false or true) }) -> true or false
+LEARN User#exists?({ id: ?String, name: ?String, username: ?(true or false), password: ?(true or false), staged: ?(false or true) }) -> true or false
+SUCCESS User#exists?({ staged: ?(false or true) }) -> true or false  [merged: User#exists?({ id: ?String, name: ?String, username: ?(true or false), password: ?(false or true) }) -> true or false  =>  User#exists?({ id: ?String, name: ?String, username: ?(true or false), password: ?(true or false), staged: ?(false or true) }) -> true or false]  from: (User.exists?(staged: true)); 
+RUN (inference) [iter 14] (User.exists?(staged: false)); 
+LEARN User#exists?({ id: ?String, name: ?String, username: ?(true or false), password: ?(true or false), staged: ?(true or false) }) -> true or false
+LEARN User#exists?({ id: ?String, name: ?String, username: ?(true or false), password: ?(true or false), staged: ?(true or false) }) -> true or false
+SUCCESS User#exists?({ staged: ?(true or false) }) -> true or false  [covered by an existing signature]  from: (User.exists?(staged: false)); 
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :active) (hole 0 {:hash_depth=>1})))  holes: [%dyn]  errors=0 dyn=2
+RUN (inference) [iter 15] (User.exists?(active: arg0)); 
+LEARN User#exists?({ id: ?User, name: ?(true or false), username: ?(false or true), staged: ?String, active: ?String }) -> true or false
+LEARN User#exists?({ id: ?User, name: ?(true or false), username: ?(false or true), staged: ?String, active: ?String }) -> true or false
+SUCCESS User#exists?({ active: ?String }) -> true or false  [merged: User#exists?({ id: ?User, name: ?(true or false), username: ?(false or true), staged: ?String }) -> true or false  =>  User#exists?({ id: ?User, name: ?(true or false), username: ?(false or true), staged: ?String, active: ?String }) -> true or false]  from: (User.exists?(active: arg0)); 
+RUN (inference) [iter 15] (User.exists?(active: User)); 
+LEARN User#exists?({ id: ?UserEmail, name: ?(false or true), password: ?String, staged: ?User, active: ?User }) -> true or false
+LEARN User#exists?({ id: ?UserEmail, name: ?(false or true), password: ?String, staged: ?User, active: ?User }) -> true or false
+SUCCESS User#exists?({ active: ?User }) -> true or false  [merged: User#exists?({ id: ?UserEmail, name: ?(false or true), password: ?String, staged: ?User }) -> true or false  =>  User#exists?({ id: ?UserEmail, name: ?(false or true), password: ?String, staged: ?User, active: ?User }) -> true or false]  from: (User.exists?(active: User)); 
+RUN (inference) [iter 15] (User.exists?(active: UserEmail)); 
+LEARN User#exists?({ id: ?(true or false), username: ?String, password: ?(true or false), staged: ?UserEmail, active: ?UserEmail }) -> true or false
+LEARN User#exists?({ id: ?(true or false), username: ?String, password: ?(true or false), staged: ?UserEmail, active: ?UserEmail }) -> true or false
+SUCCESS User#exists?({ active: ?UserEmail }) -> true or false  [merged: User#exists?({ id: ?(true or false), username: ?String, password: ?(true or false), staged: ?UserEmail }) -> true or false  =>  User#exists?({ id: ?(true or false), username: ?String, password: ?(true or false), staged: ?UserEmail, active: ?UserEmail }) -> true or false]  from: (User.exists?(active: UserEmail)); 
+RUN (inference) [iter 15] (User.exists?(active: true)); 
+LEARN User#exists?({ id: ?String, name: ?String, username: ?(true or false), password: ?(true or false), staged: ?(true or false), active: ?(false or true) }) -> true or false
+LEARN User#exists?({ id: ?String, name: ?String, username: ?(true or false), password: ?(true or false), staged: ?(true or false), active: ?(false or true) }) -> true or false
+SUCCESS User#exists?({ active: ?(false or true) }) -> true or false  [merged: User#exists?({ id: ?String, name: ?String, username: ?(true or false), password: ?(true or false), staged: ?(true or false) }) -> true or false  =>  User#exists?({ id: ?String, name: ?String, username: ?(true or false), password: ?(true or false), staged: ?(true or false), active: ?(false or true) }) -> true or false]  from: (User.exists?(active: true)); 
+RUN (inference) [iter 15] (User.exists?(active: false)); 
+LEARN User#exists?({ id: ?String, name: ?String, username: ?(true or false), password: ?(true or false), staged: ?(true or false), active: ?(true or false) }) -> true or false
+LEARN User#exists?({ id: ?String, name: ?String, username: ?(true or false), password: ?(true or false), staged: ?(true or false), active: ?(true or false) }) -> true or false
+SUCCESS User#exists?({ active: ?(true or false) }) -> true or false  [covered by an existing signature]  from: (User.exists?(active: false)); 
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :admin) (hole 0 {:hash_depth=>1}))))  holes: [%dyn]  errors=0 dyn=2
+RUN (inference) [iter 16] (User.exists?(admin: arg0)); 
+LEARN User#exists?({ id: ?User, name: ?(true or false), username: ?(false or true), staged: ?String, active: ?String, admin: ?String }) -> true or false
+LEARN User#exists?({ id: ?User, name: ?(true or false), username: ?(false or true), staged: ?String, active: ?String, admin: ?String }) -> true or false
+SUCCESS User#exists?({ admin: ?String }) -> true or false  [merged: User#exists?({ id: ?User, name: ?(true or false), username: ?(false or true), staged: ?String, active: ?String }) -> true or false  =>  User#exists?({ id: ?User, name: ?(true or false), username: ?(false or true), staged: ?String, active: ?String, admin: ?String }) -> true or false]  from: (User.exists?(admin: arg0)); 
+RUN (inference) [iter 16] (User.exists?(admin: User)); 
+LEARN User#exists?({ id: ?UserEmail, name: ?(false or true), password: ?String, staged: ?User, active: ?User, admin: ?User }) -> true or false
+LEARN User#exists?({ id: ?UserEmail, name: ?(false or true), password: ?String, staged: ?User, active: ?User, admin: ?User }) -> true or false
+SUCCESS User#exists?({ admin: ?User }) -> true or false  [merged: User#exists?({ id: ?UserEmail, name: ?(false or true), password: ?String, staged: ?User, active: ?User }) -> true or false  =>  User#exists?({ id: ?UserEmail, name: ?(false or true), password: ?String, staged: ?User, active: ?User, admin: ?User }) -> true or false]  from: (User.exists?(admin: User)); 
+RUN (inference) [iter 16] (User.exists?(admin: UserEmail)); 
+LEARN User#exists?({ id: ?(true or false), username: ?String, password: ?(true or false), staged: ?UserEmail, active: ?UserEmail, admin: ?UserEmail }) -> true or false
+LEARN User#exists?({ id: ?(true or false), username: ?String, password: ?(true or false), staged: ?UserEmail, active: ?UserEmail, admin: ?UserEmail }) -> true or false
+SUCCESS User#exists?({ admin: ?UserEmail }) -> true or false  [merged: User#exists?({ id: ?(true or false), username: ?String, password: ?(true or false), staged: ?UserEmail, active: ?UserEmail }) -> true or false  =>  User#exists?({ id: ?(true or false), username: ?String, password: ?(true or false), staged: ?UserEmail, active: ?UserEmail, admin: ?UserEmail }) -> true or false]  from: (User.exists?(admin: UserEmail)); 
+RUN (inference) [iter 16] (User.exists?(admin: true)); 
+LEARN User#exists?({ id: ?String, name: ?String, username: ?(true or false), password: ?(true or false), staged: ?(true or false), active: ?(true or false), admin: ?(false or true) }) -> true or false
+LEARN User#exists?({ id: ?String, name: ?String, username: ?(true or false), password: ?(true or false), staged: ?(true or false), active: ?(true or false), admin: ?(false or true) }) -> true or false
+SUCCESS User#exists?({ admin: ?(false or true) }) -> true or false  [merged: User#exists?({ id: ?String, name: ?String, username: ?(true or false), password: ?(true or false), staged: ?(true or false), active: ?(true or false) }) -> true or false  =>  User#exists?({ id: ?String, name: ?String, username: ?(true or false), password: ?(true or false), staged: ?(true or false), active: ?(true or false), admin: ?(false or true) }) -> true or false]  from: (User.exists?(admin: true)); 
+RUN (inference) [iter 16] (User.exists?(admin: false)); 
+LEARN User#exists?({ id: ?String, name: ?String, username: ?(true or false), password: ?(true or false), staged: ?(true or false), active: ?(true or false), admin: ?(true or false) }) -> true or false
+LEARN User#exists?({ id: ?String, name: ?String, username: ?(true or false), password: ?(true or false), staged: ?(true or false), active: ?(true or false), admin: ?(true or false) }) -> true or false
+SUCCESS User#exists?({ admin: ?(true or false) }) -> true or false  [covered by an existing signature]  from: (User.exists?(admin: false)); 
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :moderator) (hole 0 {:hash_depth=>1}  holes: [%dyn]  errors=0 dyn=2
+RUN (inference) [iter 17] (User.exists?(moderator: arg0)); 
+LEARN User#exists?({ id: ?User, name: ?(true or false), username: ?(false or true), staged: ?String, active: ?String, admin: ?String, moderator: ?String }) -> true or false
+LEARN User#exists?({ id: ?User, name: ?(true or false), username: ?(false or true), staged: ?String, active: ?String, admin: ?String, moderator: ?String }) -> true or false
+SUCCESS User#exists?({ moderator: ?String }) -> true or false  [merged: User#exists?({ id: ?User, name: ?(true or false), username: ?(false or true), staged: ?String, active: ?String, admin: ?String }) -> true or false  =>  User#exists?({ id: ?User, name: ?(true or false), username: ?(false or true), staged: ?String, active: ?String, admin: ?String, moderator: ?String }) -> true or false]  from: (User.exists?(moderator: arg0)); 
+RUN (inference) [iter 17] (User.exists?(moderator: User)); 
+LEARN User#exists?({ id: ?UserEmail, name: ?(false or true), password: ?String, staged: ?User, active: ?User, admin: ?User, moderator: ?User }) -> true or false
+LEARN User#exists?({ id: ?UserEmail, name: ?(false or true), password: ?String, staged: ?User, active: ?User, admin: ?User, moderator: ?User }) -> true or false
+SUCCESS User#exists?({ moderator: ?User }) -> true or false  [merged: User#exists?({ id: ?UserEmail, name: ?(false or true), password: ?String, staged: ?User, active: ?User, admin: ?User }) -> true or false  =>  User#exists?({ id: ?UserEmail, name: ?(false or true), password: ?String, staged: ?User, active: ?User, admin: ?User, moderator: ?User }) -> true or false]  from: (User.exists?(moderator: User)); 
+RUN (inference) [iter 17] (User.exists?(moderator: UserEmail)); 
+LEARN User#exists?({ id: ?(true or false), username: ?String, password: ?(true or false), staged: ?UserEmail, active: ?UserEmail, admin: ?UserEmail, moderator: ?UserEmail }) -> true or false
+LEARN User#exists?({ id: ?(true or false), username: ?String, password: ?(true or false), staged: ?UserEmail, active: ?UserEmail, admin: ?UserEmail, moderator: ?UserEmail }) -> true or false
+SUCCESS User#exists?({ moderator: ?UserEmail }) -> true or false  [merged: User#exists?({ id: ?(true or false), username: ?String, password: ?(true or false), staged: ?UserEmail, active: ?UserEmail, admin: ?UserEmail }) -> true or false  =>  User#exists?({ id: ?(true or false), username: ?String, password: ?(true or false), staged: ?UserEmail, active: ?UserEmail, admin: ?UserEmail, moderator: ?UserEmail }) -> true or false]  from: (User.exists?(moderator: UserEmail)); 
+RUN (inference) [iter 17] (User.exists?(moderator: true)); 
+LEARN User#exists?({ id: ?String, name: ?String, username: ?(true or false), password: ?(true or false), staged: ?(true or false), active: ?(true or false), admin: ?(true or false), moderator: ?(false or true) }) -> true or false
+LEARN User#exists?({ id: ?String, name: ?String, username: ?(true or false), password: ?(true or false), staged: ?(true or false), active: ?(true or false), admin: ?(true or false), moderator: ?(false or true) }) -> true or false
+SUCCESS User#exists?({ moderator: ?(false or true) }) -> true or false  [merged: User#exists?({ id: ?String, name: ?String, username: ?(true or false), password: ?(true or false), staged: ?(true or false), active: ?(true or false), admin: ?(true or false) }) -> true or false  =>  User#exists?({ id: ?String, name: ?String, username: ?(true or false), password: ?(true or false), staged: ?(true or false), active: ?(true or false), admin: ?(true or false), moderator: ?(false or true) }) -> true or false]  from: (User.exists?(moderator: true)); 
+RUN (inference) [iter 17] (User.exists?(moderator: false)); 
+LEARN User#exists?({ id: ?String, name: ?String, username: ?(true or false), password: ?(true or false), staged: ?(true or false), active: ?(true or false), admin: ?(true or false), moderator: ?(true or false) }) -> true or false
+LEARN User#exists?({ id: ?String, name: ?String, username: ?(true or false), password: ?(true or false), staged: ?(true or false), active: ?(true or false), admin: ?(true or false), moderator: ?(true or false) }) -> true or false
+SUCCESS User#exists?({ moderator: ?(true or false) }) -> true or false  [covered by an existing signature]  from: (User.exists?(moderator: false)); 
+ITER  expand (type): (begin (send (lvar UserEmail(id: integer, email: string, primary: boolean, user_id: integer)) :exists? (hash (pair (sym :id) (hole 0 {:hash_depth=>1})))))  holes: [%dyn]  errors=0 dyn=2
+RUN (inference) [iter 18] (UserEmail.exists?(id: arg0)); 
+LEARN UserEmail#exists?({ id: ?String }) -> true or false
+SUCCESS UserEmail#exists?({ id: ?String }) -> true or false  [new signature]  from: (UserEmail.exists?(id: arg0)); 
+RUN (inference) [iter 18] (UserEmail.exists?(id: User)); 
+LEARN UserEmail#exists?({ id: ?User }) -> true or false
+SUCCESS UserEmail#exists?({ id: ?User }) -> true or false  [new signature]  from: (UserEmail.exists?(id: User)); 
+RUN (inference) [iter 18] (UserEmail.exists?(id: UserEmail)); 
+LEARN UserEmail#exists?({ id: ?UserEmail }) -> true or false
+SUCCESS UserEmail#exists?({ id: ?UserEmail }) -> true or false  [new signature]  from: (UserEmail.exists?(id: UserEmail)); 
+RUN (inference) [iter 18] (UserEmail.exists?(id: true)); 
+LEARN UserEmail#exists?({ id: ?(true or false) }) -> true or false
+SUCCESS UserEmail#exists?({ id: ?(true or false) }) -> true or false  [new signature]  from: (UserEmail.exists?(id: true)); 
+RUN (inference) [iter 18] (UserEmail.exists?(id: false)); 
+SUCCESS UserEmail#exists?({ id: ?(true or false) }) -> true or false  [covered by an existing signature]  from: (UserEmail.exists?(id: false)); 
+ITER  expand (type): (begin (send (lvar UserEmail(id: integer, email: string, primary: boolean, user_id: integer)) :exists? (hash (pair (sym :name) (hole 0 {:hash_depth=>1})))))  holes: [%dyn]  errors=0 dyn=2
+RUN (inference) [iter 19] (UserEmail.exists?(name: arg0)); 
+FAIL UserEmail#exists?({ name: ANY, ANY })  ActiveRecord::StatementInvalid: SQLite3::SQLException: no such column: user_emails.name:
+SELECT 1 AS one FROM "user_emails" WHERE "user_emails  [new failure record UserEmail#exists?({ name: ANY, ANY })]  from: (UserEmail.exists?(name: arg0)); 
+RUN (inference) [iter 19] (UserEmail.exists?(name: User)); 
+FAIL UserEmail#exists?({ name: ?User, ANY })  TypeError: can't cast Class  [new failure record UserEmail#exists?({ name: ?User, ANY })]  from: (UserEmail.exists?(name: User)); 
+RUN (inference) [iter 19] (UserEmail.exists?(name: UserEmail)); 
+FAIL UserEmail#exists?({ name: ?UserEmail, ANY })  TypeError: can't cast Class  [new failure record UserEmail#exists?({ name: ?UserEmail, ANY })]  from: (UserEmail.exists?(name: UserEmail)); 
+RUN (inference) [iter 19] (UserEmail.exists?(name: true)); 
+FAIL UserEmail#exists?({ name: ANY, ANY })  ActiveRecord::StatementInvalid: SQLite3::SQLException: no such column: user_emails.name:
+SELECT 1 AS one FROM "user_emails" WHERE "user_emails  [covered by an existing failure]  from: (UserEmail.exists?(name: true)); 
+RUN (inference) [iter 19] (UserEmail.exists?(name: false)); 
+FAIL UserEmail#exists?({ name: ANY, ANY })  ActiveRecord::StatementInvalid: SQLite3::SQLException: no such column: user_emails.name:
+SELECT 1 AS one FROM "user_emails" WHERE "user_emails  [covered by an existing failure]  from: (UserEmail.exists?(name: false)); 
+CHECK [iter 19] prune UserEmail#exists?({ id: ?%dyn, name: ?%dyn, username: ?%dyn, password: ?%dyn, staged: ?%dyn, active: ?%dyn, admin: ?%dyn, moderator: ?%dyn })  (UserEmail :exists?)
+PRUNE (retype) [iter 19] (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>t  reason: UserEmail :exists?
+CHECK [iter 19] prune UserEmail#exists?({ id: ?%dyn, name: ?%dyn, username: ?%dyn, password: ?%dyn, staged: ?%dyn, active: ?%dyn, admin: ?%dyn, moderator: ?%dyn })  (UserEmail :exists?)
+PRUNE (retype) [iter 19] (begin (send (lvar UserEmail(id: integer, email: string, primary: boolean, user_id: integer)) :exists? (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg  reason: UserEmail :exists?
+CHECK [iter 19] prune UserEmail#exists?({ id: ?%dyn, name: ?%dyn, username: ?%dyn, password: ?%dyn, staged: ?%dyn, active: ?%dyn, admin: ?%dyn, moderator: ?%dyn })  (UserEmail :exists?)
+PRUNE (retype) [iter 19] (begin (send (lvar UserEmail(id: integer, email: string, primary: boolean, user_id: integer)) :exists? (hole 1 {:hash_depth=>0, :method_arg=>true, :variance=>:+})))  reason: UserEmail :exists?
+CHECK [iter 19] prune UserEmail#exists?({ name: ?%dyn })  (UserEmail :exists?)
+PRUNE (retype) [iter 19] (begin (send (lvar UserEmail(id: integer, email: string, primary: boolean, user_id: integer)) :exists? (hash (pair (sym :name) (hole 1 {:hash_depth=>1, :method_arg=>false, :variance=>:+})))))  reason: UserEmail :exists?
+SEARCH 2 end: NameError: done checking for types at count: 19
+SEARCH 3 start (Synthesizer): typed, target true or false
+ITER  expand (type): (hole 0 {:bool_consts=>false})  holes: [true or false]  errors=0 dyn=0
+ITER  expand (type): (hole 1 {:hash_depth=>0, :method_arg=>false, :variance=>:+})  holes: [true or false]  errors=0 dyn=0
+ITER  expand (type): (send (begin (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true})) :!)  holes: [String]  errors=0 dyn=0
+RUN (typed) !(arg0)
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, String]  errors=0 dyn=0
+RUN (typed) (User.exists?(arg0)); 
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, User]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, UserEmail]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, true or false]  errors=0 dyn=0
+RUN (typed) (User.exists?(true)); 
+RUN (typed) (User.exists?(false)); 
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?User }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?UserEmail }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?User, name: ?(false or true) }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?UserEmail, name: ?(false or true) }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?User, name: ?(true or false), username: ?(false or true) }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?UserEmail, name: ?(false or true), password: ?String }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?User, name: ?(true or false), username: ?(false or true), staged: ?String }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?UserEmail, name: ?(false or true), password: ?String, staged: ?User }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?(true or false), username: ?String, password: ?(true or false), staged: ?UserEmail }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?User, name: ?(true or false), username: ?(false or true), staged: ?String, active: ?String }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?UserEmail, name: ?(false or true), password: ?String, staged: ?User, active: ?User }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?(true or false), username: ?String, password: ?(true or false), staged: ?UserEmail, active: ?UserEmail }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?User, name: ?(true or false), username: ?(false or true), staged: ?String, active: ?String, admin: ?String }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?UserEmail, name: ?(false or true), password: ?String, staged: ?User, active: ?User, admin: ?User }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?(true or false), username: ?String, password: ?(true or false), staged: ?UserEmail, active: ?UserEmail, admin: ?UserEmail }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?User, name: ?(true or false), username: ?(false or true), staged: ?String, active: ?String, admin: ?String, moderator: ?String }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?UserEmail, name: ?(false or true), password: ?String, staged: ?User, active: ?User, admin: ?User, moderator: ?User }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?(true or false), username: ?String, password: ?(true or false), staged: ?UserEmail, active: ?UserEmail, admin: ?UserEmail, moderator: ?UserEmail }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?String, name: ?String, username: ?(true or false), password: ?(true or false), staged: ?(true or false), active: ?(true or false), admin: ?(true or false), moderator: ?(true or false) }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [UserEmail, String]  errors=0 dyn=0
+RUN (typed) (UserEmail.exists?(arg0)); 
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [UserEmail, User]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [UserEmail, UserEmail]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [UserEmail, true or false]  errors=0 dyn=0
+RUN (typed) (UserEmail.exists?(true)); 
+RUN (typed) (UserEmail.exists?(false)); 
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [UserEmail, { id: ?String }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [UserEmail, { id: ?User }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [UserEmail, { id: ?UserEmail }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [UserEmail, { id: ?(true or false) }]  errors=0 dyn=0
+ITER  expand (type): (hole 2 {:hash_depth=>0, :method_arg=>false, :variance=>:+})  holes: [true or false]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hole 1 {:hash_depth=>0, :method_arg=>true, :variance  holes: [String]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hole 1 {:hash_depth=>0, :method_arg=>true, :variance  holes: [User]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hole 1 {:hash_depth=>0, :method_arg=>true, :variance  holes: [UserEmail]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hole 1 {:hash_depth=>0, :method_arg=>true, :variance  holes: [true or false]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :id) (hole 0 {:hash_depth=>1})))))  holes: [User]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hole 1 {:hash_depth=>0, :method_arg=>true, :variance  holes: [{ id: ?User }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :id) (hole 0 {:hash_depth=>1})))))  holes: [UserEmail]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hole 1 {:hash_depth=>0, :method_arg=>true, :variance  holes: [{ id: ?UserEmail }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :name) (hole 0 {:hash_depth=>1})))))  holes: [true or false]  errors=0 dyn=0
+RUN (typed) (User.exists?(name: true)); 
+RUN (typed) (User.exists?(name: false)); 
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hole 1 {:hash_depth=>0, :method_arg=>true, :variance  holes: [{ id: ?User, name: ?(true or false) }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hole 1 {:hash_depth=>0, :method_arg=>true, :variance  holes: [{ id: ?UserEmail, name: ?(true or false) }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :username) (hole 0 {:hash_depth=>1})  holes: [true or false]  errors=0 dyn=0
+RUN (typed) (User.exists?(username: true)); 
+RUN (typed) (User.exists?(username: false)); 
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hole 1 {:hash_depth=>0, :method_arg=>true, :variance  holes: [{ id: ?User, name: ?(true or false), username: ?(true or false) }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :password) (hole 0 {:hash_depth=>1})  holes: [String]  errors=0 dyn=0
+RUN (typed) (User.exists?(password: arg0)); 
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hole 1 {:hash_depth=>0, :method_arg=>true, :variance  holes: [{ id: ?UserEmail, name: ?(true or false), password: ?String }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :staged) (hole 0 {:hash_depth=>1})))  holes: [String]  errors=0 dyn=0
+RUN (typed) (User.exists?(staged: arg0)); 
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hole 1 {:hash_depth=>0, :method_arg=>true, :variance  holes: [{ id: ?User, name: ?(true or false), username: ?(true or false), staged: ?String }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :staged) (hole 0 {:hash_depth=>1})))  holes: [User]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hole 1 {:hash_depth=>0, :method_arg=>true, :variance  holes: [{ id: ?UserEmail, name: ?(true or false), password: ?String, staged: ?User }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :id) (hole 0 {:hash_depth=>1})))))  holes: [true or false]  errors=0 dyn=0
+RUN (typed) (User.exists?(id: true)); 
+RUN (typed) (User.exists?(id: false)); 
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :username) (hole 0 {:hash_depth=>1})  holes: [String]  errors=0 dyn=0
+RUN (typed) (User.exists?(username: arg0)); 
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :password) (hole 0 {:hash_depth=>1})  holes: [true or false]  errors=0 dyn=0
+RUN (typed) (User.exists?(password: true)); 
+RUN (typed) (User.exists?(password: false)); 
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :staged) (hole 0 {:hash_depth=>1})))  holes: [UserEmail]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hole 1 {:hash_depth=>0, :method_arg=>true, :variance  holes: [{ id: ?(true or false), username: ?String, password: ?(true or false), staged: ?UserEmail }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :active) (hole 0 {:hash_depth=>1})))  holes: [String]  errors=0 dyn=0
+RUN (typed) (User.exists?(active: arg0)); 
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hole 1 {:hash_depth=>0, :method_arg=>true, :variance  holes: [{ id: ?User, name: ?(true or false), username: ?(true or false), staged: ?String, active: ?String }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :active) (hole 0 {:hash_depth=>1})))  holes: [User]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hole 1 {:hash_depth=>0, :method_arg=>true, :variance  holes: [{ id: ?UserEmail, name: ?(true or false), password: ?String, staged: ?User, active: ?User }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :active) (hole 0 {:hash_depth=>1})))  holes: [UserEmail]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hole 1 {:hash_depth=>0, :method_arg=>true, :variance  holes: [{ id: ?(true or false), username: ?String, password: ?(true or false), staged: ?UserEmail, active: ?UserEmail }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :admin) (hole 0 {:hash_depth=>1}))))  holes: [String]  errors=0 dyn=0
+RUN (typed) (User.exists?(admin: arg0)); 
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hole 1 {:hash_depth=>0, :method_arg=>true, :variance  holes: [{ id: ?User, name: ?(true or false), username: ?(true or false), staged: ?String, active: ?String, admin: ?String }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :admin) (hole 0 {:hash_depth=>1}))))  holes: [User]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hole 1 {:hash_depth=>0, :method_arg=>true, :variance  holes: [{ id: ?UserEmail, name: ?(true or false), password: ?String, staged: ?User, active: ?User, admin: ?User }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :admin) (hole 0 {:hash_depth=>1}))))  holes: [UserEmail]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hole 1 {:hash_depth=>0, :method_arg=>true, :variance  holes: [{ id: ?(true or false), username: ?String, password: ?(true or false), staged: ?UserEmail, active: ?UserEmail, admin: ?UserEmail }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :moderator) (hole 0 {:hash_depth=>1}  holes: [String]  errors=0 dyn=0
+RUN (typed) (User.exists?(moderator: arg0)); 
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hole 1 {:hash_depth=>0, :method_arg=>true, :variance  holes: [{ id: ?User, name: ?(true or false), username: ?(true or false), staged: ?String, active: ?String, admin: ?String, moderator: ?String }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :moderator) (hole 0 {:hash_depth=>1}  holes: [User]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hole 1 {:hash_depth=>0, :method_arg=>true, :variance  holes: [{ id: ?UserEmail, name: ?(true or false), password: ?String, staged: ?User, active: ?User, admin: ?User, moderator: ?User }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :moderator) (hole 0 {:hash_depth=>1}  holes: [UserEmail]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hole 1 {:hash_depth=>0, :method_arg=>true, :variance  holes: [{ id: ?(true or false), username: ?String, password: ?(true or false), staged: ?UserEmail, active: ?UserEmail, admin: ?UserEmail, moderator: ?UserEmail }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :id) (hole 0 {:hash_depth=>1})))))  holes: [String]  errors=0 dyn=0
+RUN (typed) (User.exists?(id: arg0)); 
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :name) (hole 0 {:hash_depth=>1})))))  holes: [String]  errors=0 dyn=0
+RUN (typed) (User.exists?(name: arg0)); 
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :staged) (hole 0 {:hash_depth=>1})))  holes: [true or false]  errors=0 dyn=0
+RUN (typed) (User.exists?(staged: true)); 
+RUN (typed) (User.exists?(staged: false)); 
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :active) (hole 0 {:hash_depth=>1})))  holes: [true or false]  errors=0 dyn=0
+RUN (typed) (User.exists?(active: true)); 
+RUN (typed) (User.exists?(active: false)); 
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :admin) (hole 0 {:hash_depth=>1}))))  holes: [true or false]  errors=0 dyn=0
+RUN (typed) (User.exists?(admin: true)); 
+RUN (typed) (User.exists?(admin: false)); 
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :moderator) (hole 0 {:hash_depth=>1}  holes: [true or false]  errors=0 dyn=0
+RUN (typed) (User.exists?(moderator: true)); 
+RUN (typed) (User.exists?(moderator: false)); 
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hole 1 {:hash_depth=>0, :method_arg=>true, :variance  holes: [{ id: ?String, name: ?String, username: ?(true or false), password: ?(true or false), staged: ?(true or false), active: ?(true or false), admin: ?(true or false), moderator: ?(true or false) }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar UserEmail(id: integer, email: string, primary: boolean, user_id: integer)) :exists? (hole 1 {:hash_depth=>0, :method_arg=>true, :variance=>:+})))  holes: [String]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar UserEmail(id: integer, email: string, primary: boolean, user_id: integer)) :exists? (hole 1 {:hash_depth=>0, :method_arg=>true, :variance=>:+})))  holes: [User]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar UserEmail(id: integer, email: string, primary: boolean, user_id: integer)) :exists? (hole 1 {:hash_depth=>0, :method_arg=>true, :variance=>:+})))  holes: [UserEmail]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar UserEmail(id: integer, email: string, primary: boolean, user_id: integer)) :exists? (hole 1 {:hash_depth=>0, :method_arg=>true, :variance=>:+})))  holes: [true or false]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar UserEmail(id: integer, email: string, primary: boolean, user_id: integer)) :exists? (hash (pair (sym :id) (hole 0 {:hash_depth=>1})))))  holes: [String]  errors=0 dyn=0
+RUN (typed) (UserEmail.exists?(id: arg0)); 
+ITER  expand (type): (begin (send (lvar UserEmail(id: integer, email: string, primary: boolean, user_id: integer)) :exists? (hole 1 {:hash_depth=>0, :method_arg=>true, :variance=>:+})))  holes: [{ id: ?String }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar UserEmail(id: integer, email: string, primary: boolean, user_id: integer)) :exists? (hash (pair (sym :id) (hole 0 {:hash_depth=>1})))))  holes: [User]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar UserEmail(id: integer, email: string, primary: boolean, user_id: integer)) :exists? (hole 1 {:hash_depth=>0, :method_arg=>true, :variance=>:+})))  holes: [{ id: ?User }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar UserEmail(id: integer, email: string, primary: boolean, user_id: integer)) :exists? (hash (pair (sym :id) (hole 0 {:hash_depth=>1})))))  holes: [UserEmail]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar UserEmail(id: integer, email: string, primary: boolean, user_id: integer)) :exists? (hole 1 {:hash_depth=>0, :method_arg=>true, :variance=>:+})))  holes: [{ id: ?UserEmail }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar UserEmail(id: integer, email: string, primary: boolean, user_id: integer)) :exists? (hash (pair (sym :id) (hole 0 {:hash_depth=>1})))))  holes: [true or false]  errors=0 dyn=0
+RUN (typed) (UserEmail.exists?(id: true)); 
+RUN (typed) (UserEmail.exists?(id: false)); 
+ITER  expand (type): (begin (send (lvar UserEmail(id: integer, email: string, primary: boolean, user_id: integer)) :exists? (hole 1 {:hash_depth=>0, :method_arg=>true, :variance=>:+})))  holes: [{ id: ?(true or false) }]  errors=0 dyn=0
+ITER  expand (type): (send (begin (send (begin (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true})) :!)) :!)  holes: [String]  errors=0 dyn=0
+RUN (typed) !(!(arg0))
+SEARCH 3 end: found !(!(arg0))
+CHECK [iter 97] prune String#!()  (no method String#!)
+SEARCH 4 start (Synthesizer): typed, target true or false
+ITER  expand (type): (hole 0 {:variance=>:-})  holes: [true or false]  errors=0 dyn=0
+RUN (typed) true
+SEARCH 4 end: found true
+SEARCH 5 start (Synthesizer): typed, target true or false
+ITER  expand (type): (hole 0 {:bool_consts=>false})  holes: [true or false]  errors=0 dyn=0
+ITER  expand (type): (hole 1 {:hash_depth=>0, :method_arg=>false, :variance=>:+})  holes: [true or false]  errors=0 dyn=0
+ITER  expand (type): (send (begin (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true})) :!)  holes: [String]  errors=0 dyn=0
+RUN (typed) !(arg0)
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, String]  errors=0 dyn=0
+RUN (typed) (User.exists?(arg0)); 
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, User]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, UserEmail]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, true or false]  errors=0 dyn=0
+RUN (typed) (User.exists?(true)); 
+RUN (typed) (User.exists?(false)); 
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?User }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?UserEmail }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?User, name: ?(false or true) }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?User, name: ?(true or false) }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?UserEmail, name: ?(false or true) }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?UserEmail, name: ?(true or false) }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?User, name: ?(true or false), username: ?(false or true) }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?User, name: ?(true or false), username: ?(true or false) }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?UserEmail, name: ?(false or true), password: ?String }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?UserEmail, name: ?(true or false), password: ?String }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?User, name: ?(true or false), username: ?(false or true), staged: ?String }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?User, name: ?(true or false), username: ?(true or false), staged: ?String }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?UserEmail, name: ?(false or true), password: ?String, staged: ?User }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?UserEmail, name: ?(true or false), password: ?String, staged: ?User }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?(true or false), username: ?String, password: ?(true or false), staged: ?UserEmail }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?User, name: ?(true or false), username: ?(false or true), staged: ?String, active: ?String }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?User, name: ?(true or false), username: ?(true or false), staged: ?String, active: ?String }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?UserEmail, name: ?(false or true), password: ?String, staged: ?User, active: ?User }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?UserEmail, name: ?(true or false), password: ?String, staged: ?User, active: ?User }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?(true or false), username: ?String, password: ?(true or false), staged: ?UserEmail, active: ?UserEmail }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?User, name: ?(true or false), username: ?(false or true), staged: ?String, active: ?String, admin: ?String }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?User, name: ?(true or false), username: ?(true or false), staged: ?String, active: ?String, admin: ?String }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?UserEmail, name: ?(false or true), password: ?String, staged: ?User, active: ?User, admin: ?User }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?UserEmail, name: ?(true or false), password: ?String, staged: ?User, active: ?User, admin: ?User }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?(true or false), username: ?String, password: ?(true or false), staged: ?UserEmail, active: ?UserEmail, admin: ?UserEmail }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?User, name: ?(true or false), username: ?(false or true), staged: ?String, active: ?String, admin: ?String, moderator: ?String }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?User, name: ?(true or false), username: ?(true or false), staged: ?String, active: ?String, admin: ?String, moderator: ?String }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?UserEmail, name: ?(false or true), password: ?String, staged: ?User, active: ?User, admin: ?User, moderator: ?User }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?UserEmail, name: ?(true or false), password: ?String, staged: ?User, active: ?User, admin: ?User, moderator: ?User }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?(true or false), username: ?String, password: ?(true or false), staged: ?UserEmail, active: ?UserEmail, admin: ?UserEmail, moderator: ?UserEmail }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?String, name: ?String, username: ?(true or false), password: ?(true or false), staged: ?(true or false), active: ?(true or false), admin: ?(true or false), moderator: ?(true or false) }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [UserEmail, String]  errors=0 dyn=0
+RUN (typed) (UserEmail.exists?(arg0)); 
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [UserEmail, User]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [UserEmail, UserEmail]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [UserEmail, true or false]  errors=0 dyn=0
+RUN (typed) (UserEmail.exists?(true)); 
+RUN (typed) (UserEmail.exists?(false)); 
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [UserEmail, { id: ?String }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [UserEmail, { id: ?User }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [UserEmail, { id: ?UserEmail }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [UserEmail, { id: ?(true or false) }]  errors=0 dyn=0
+ITER  expand (type): (hole 2 {:hash_depth=>0, :method_arg=>false, :variance=>:+})  holes: [true or false]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hole 1 {:hash_depth=>0, :method_arg=>true, :variance  holes: [String]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hole 1 {:hash_depth=>0, :method_arg=>true, :variance  holes: [User]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hole 1 {:hash_depth=>0, :method_arg=>true, :variance  holes: [UserEmail]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hole 1 {:hash_depth=>0, :method_arg=>true, :variance  holes: [true or false]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :id) (hole 0 {:hash_depth=>1})))))  holes: [User]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hole 1 {:hash_depth=>0, :method_arg=>true, :variance  holes: [{ id: ?User }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :id) (hole 0 {:hash_depth=>1})))))  holes: [UserEmail]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hole 1 {:hash_depth=>0, :method_arg=>true, :variance  holes: [{ id: ?UserEmail }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :name) (hole 0 {:hash_depth=>1})))))  holes: [true or false]  errors=0 dyn=0
+RUN (typed) (User.exists?(name: true)); 
+RUN (typed) (User.exists?(name: false)); 
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hole 1 {:hash_depth=>0, :method_arg=>true, :variance  holes: [{ id: ?User, name: ?(true or false) }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hole 1 {:hash_depth=>0, :method_arg=>true, :variance  holes: [{ id: ?UserEmail, name: ?(true or false) }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :username) (hole 0 {:hash_depth=>1})  holes: [true or false]  errors=0 dyn=0
+RUN (typed) (User.exists?(username: true)); 
+RUN (typed) (User.exists?(username: false)); 
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hole 1 {:hash_depth=>0, :method_arg=>true, :variance  holes: [{ id: ?User, name: ?(true or false), username: ?(true or false) }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :password) (hole 0 {:hash_depth=>1})  holes: [String]  errors=0 dyn=0
+RUN (typed) (User.exists?(password: arg0)); 
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hole 1 {:hash_depth=>0, :method_arg=>true, :variance  holes: [{ id: ?UserEmail, name: ?(true or false), password: ?String }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :staged) (hole 0 {:hash_depth=>1})))  holes: [String]  errors=0 dyn=0
+RUN (typed) (User.exists?(staged: arg0)); 
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hole 1 {:hash_depth=>0, :method_arg=>true, :variance  holes: [{ id: ?User, name: ?(true or false), username: ?(true or false), staged: ?String }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :staged) (hole 0 {:hash_depth=>1})))  holes: [User]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hole 1 {:hash_depth=>0, :method_arg=>true, :variance  holes: [{ id: ?UserEmail, name: ?(true or false), password: ?String, staged: ?User }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :id) (hole 0 {:hash_depth=>1})))))  holes: [true or false]  errors=0 dyn=0
+RUN (typed) (User.exists?(id: true)); 
+RUN (typed) (User.exists?(id: false)); 
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :username) (hole 0 {:hash_depth=>1})  holes: [String]  errors=0 dyn=0
+RUN (typed) (User.exists?(username: arg0)); 
+SEARCH 5 end: found (User.exists?(username: arg0)); 
+RUN (typed) false
+SEARCH 6 start (ProgTuple): typed (switch to inference after 19), target true or false
+ITER  expand (type): (hole 0 {:bool_consts=>false})  holes: [true or false]  errors=0 dyn=0
+ITER  expand (type): (hole 1 {:hash_depth=>0, :method_arg=>false, :variance=>:+})  holes: [true or false]  errors=0 dyn=0
+ITER  expand (type): (send (begin (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true})) :!)  holes: [String]  errors=0 dyn=0
+RUN (typed) !(arg0)
+RUN (typed) !(arg0)
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, String]  errors=0 dyn=0
+RUN (typed) (User.exists?(arg0)); 
+RUN (typed) (User.exists?(arg0)); 
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, User]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, UserEmail]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, true or false]  errors=0 dyn=0
+RUN (typed) (User.exists?(true)); 
+RUN (typed) (User.exists?(true)); 
+RUN (typed) (User.exists?(false)); 
+RUN (typed) (User.exists?(false)); 
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?User }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?UserEmail }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?User, name: ?(true or false) }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?UserEmail, name: ?(true or false) }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?User, name: ?(true or false), username: ?(true or false) }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?UserEmail, name: ?(true or false), password: ?String }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?User, name: ?(true or false), username: ?(true or false), staged: ?String }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?UserEmail, name: ?(true or false), password: ?String, staged: ?User }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?(true or false), username: ?String, password: ?(true or false), staged: ?UserEmail }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?User, name: ?(true or false), username: ?(true or false), staged: ?String, active: ?String }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?UserEmail, name: ?(true or false), password: ?String, staged: ?User, active: ?User }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?(true or false), username: ?String, password: ?(true or false), staged: ?UserEmail, active: ?UserEmail }]  errors=0 dyn=0
+SEARCH 6 end: SwitchToInference: typed search reached 19 iterations
+SEARCH 7 start (ProgTuple): inference (budget 19), target true or false
+ITER  expand (type): (hole 0 {:bool_consts=>false})  holes: [true or false]  errors=0 dyn=0
+ITER  expand (type): (hole 1 {:hash_depth=>0, :method_arg=>false, :variance=>:+})  holes: [true or false]  errors=0 dyn=0
+DEPRIO (built) [iter 2] errors=1 dyn=0: (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))
+DEPRIO (built) [iter 2] errors=1 dyn=0: (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, %dyn]  errors=0 dyn=2
+RUN (inference) [iter 3] (User.exists?(arg0)); 
+SUCCESS User#exists?(String) -> true or false  [covered by an existing signature]  from: (User.exists?(arg0)); 
+RUN (inference) [iter 3] (User.exists?(arg0)); 
+SUCCESS User#exists?(String) -> true or false  [covered by an existing signature]  from: (User.exists?(arg0)); 
+RUN (inference) [iter 3] (User.exists?(User)); 
+SUCCESS User#exists?(User) -> true or false  [covered by an existing signature]  from: (User.exists?(User)); 
+RUN (inference) [iter 3] (User.exists?(User)); 
+SUCCESS User#exists?(User) -> true or false  [covered by an existing signature]  from: (User.exists?(User)); 
+RUN (inference) [iter 3] (User.exists?(UserEmail)); 
+SUCCESS User#exists?(UserEmail) -> true or false  [covered by an existing signature]  from: (User.exists?(UserEmail)); 
+RUN (inference) [iter 3] (User.exists?(UserEmail)); 
+SUCCESS User#exists?(UserEmail) -> true or false  [covered by an existing signature]  from: (User.exists?(UserEmail)); 
+RUN (inference) [iter 3] (User.exists?(true)); 
+SUCCESS User#exists?(true or false) -> true or false  [covered by an existing signature]  from: (User.exists?(true)); 
+RUN (inference) [iter 3] (User.exists?(true)); 
+SUCCESS User#exists?(true or false) -> true or false  [covered by an existing signature]  from: (User.exists?(true)); 
+RUN (inference) [iter 3] (User.exists?(false)); 
+SUCCESS User#exists?(true or false) -> true or false  [covered by an existing signature]  from: (User.exists?(false)); 
+RUN (inference) [iter 3] (User.exists?(false)); 
+SUCCESS User#exists?(true or false) -> true or false  [covered by an existing signature]  from: (User.exists?(false)); 
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [UserEmail, %dyn]  errors=0 dyn=2
+RUN (inference) [iter 4] (UserEmail.exists?(arg0)); 
+SUCCESS UserEmail#exists?(String) -> true or false  [covered by an existing signature]  from: (UserEmail.exists?(arg0)); 
+RUN (inference) [iter 4] (UserEmail.exists?(arg0)); 
+SUCCESS UserEmail#exists?(String) -> true or false  [covered by an existing signature]  from: (UserEmail.exists?(arg0)); 
+RUN (inference) [iter 4] (UserEmail.exists?(User)); 
+SUCCESS UserEmail#exists?(User) -> true or false  [covered by an existing signature]  from: (UserEmail.exists?(User)); 
+RUN (inference) [iter 4] (UserEmail.exists?(User)); 
+SUCCESS UserEmail#exists?(User) -> true or false  [covered by an existing signature]  from: (UserEmail.exists?(User)); 
+RUN (inference) [iter 4] (UserEmail.exists?(UserEmail)); 
+SUCCESS UserEmail#exists?(UserEmail) -> true or false  [covered by an existing signature]  from: (UserEmail.exists?(UserEmail)); 
+RUN (inference) [iter 4] (UserEmail.exists?(UserEmail)); 
+SUCCESS UserEmail#exists?(UserEmail) -> true or false  [covered by an existing signature]  from: (UserEmail.exists?(UserEmail)); 
+RUN (inference) [iter 4] (UserEmail.exists?(true)); 
+SUCCESS UserEmail#exists?(true or false) -> true or false  [covered by an existing signature]  from: (UserEmail.exists?(true)); 
+RUN (inference) [iter 4] (UserEmail.exists?(true)); 
+SUCCESS UserEmail#exists?(true or false) -> true or false  [covered by an existing signature]  from: (UserEmail.exists?(true)); 
+RUN (inference) [iter 4] (UserEmail.exists?(false)); 
+SUCCESS UserEmail#exists?(true or false) -> true or false  [covered by an existing signature]  from: (UserEmail.exists?(false)); 
+RUN (inference) [iter 4] (UserEmail.exists?(false)); 
+SUCCESS UserEmail#exists?(true or false) -> true or false  [covered by an existing signature]  from: (UserEmail.exists?(false)); 
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, User]  errors=0 dyn=1
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, UserEmail]  errors=0 dyn=1
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?User }]  errors=0 dyn=1
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?UserEmail }]  errors=0 dyn=1
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?User, name: ?(true or false) }]  errors=0 dyn=1
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?UserEmail, name: ?(true or false) }]  errors=0 dyn=1
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?User, name: ?(true or false), username: ?(true or false) }]  errors=0 dyn=1
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?UserEmail, name: ?(true or false), password: ?String }]  errors=0 dyn=1
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?User, name: ?(true or false), username: ?(true or false), staged: ?String }]  errors=0 dyn=1
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?UserEmail, name: ?(true or false), password: ?String, staged: ?User }]  errors=0 dyn=1
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?(true or false), username: ?String, password: ?(true or false), staged: ?UserEmail }]  errors=0 dyn=1
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?User, name: ?(true or false), username: ?(true or false), staged: ?String, active: ?String }]  errors=0 dyn=1
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?UserEmail, name: ?(true or false), password: ?String, staged: ?User, active: ?User }]  errors=0 dyn=1
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?(true or false), username: ?String, password: ?(true or false), staged: ?UserEmail, active: ?UserEmail }]  errors=0 dyn=1
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?User, name: ?(true or false), username: ?(true or false), staged: ?String, active: ?String, admin: ?String }]  errors=0 dyn=1
+SEARCH 7 end: NameError: done checking for types at count: 19
+SEARCH 8 start (ProgTuple): typed, target true or false
+ITER  expand (type): (hole 0 {:bool_consts=>false})  holes: [true or false]  errors=0 dyn=0
+ITER  expand (type): (hole 1 {:hash_depth=>0, :method_arg=>false, :variance=>:+})  holes: [true or false]  errors=0 dyn=0
+ITER  expand (type): (send (begin (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true})) :!)  holes: [String]  errors=0 dyn=0
+RUN (typed) !(arg0)
+RUN (typed) !(arg0)
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, String]  errors=0 dyn=0
+RUN (typed) (User.exists?(arg0)); 
+RUN (typed) (User.exists?(arg0)); 
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, User]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, UserEmail]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, true or false]  errors=0 dyn=0
+RUN (typed) (User.exists?(true)); 
+RUN (typed) (User.exists?(true)); 
+RUN (typed) (User.exists?(false)); 
+RUN (typed) (User.exists?(false)); 
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?User }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?UserEmail }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?User, name: ?(true or false) }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?UserEmail, name: ?(true or false) }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?User, name: ?(true or false), username: ?(true or false) }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?UserEmail, name: ?(true or false), password: ?String }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?User, name: ?(true or false), username: ?(true or false), staged: ?String }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?UserEmail, name: ?(true or false), password: ?String, staged: ?User }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?(true or false), username: ?String, password: ?(true or false), staged: ?UserEmail }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?User, name: ?(true or false), username: ?(true or false), staged: ?String, active: ?String }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?UserEmail, name: ?(true or false), password: ?String, staged: ?User, active: ?User }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?(true or false), username: ?String, password: ?(true or false), staged: ?UserEmail, active: ?UserEmail }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?User, name: ?(true or false), username: ?(true or false), staged: ?String, active: ?String, admin: ?String }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?UserEmail, name: ?(true or false), password: ?String, staged: ?User, active: ?User, admin: ?User }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?(true or false), username: ?String, password: ?(true or false), staged: ?UserEmail, active: ?UserEmail, admin: ?UserEmail }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?User, name: ?(true or false), username: ?(true or false), staged: ?String, active: ?String, admin: ?String, moderator: ?String }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?UserEmail, name: ?(true or false), password: ?String, staged: ?User, active: ?User, admin: ?User, moderator: ?User }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?(true or false), username: ?String, password: ?(true or false), staged: ?UserEmail, active: ?UserEmail, admin: ?UserEmail, moderator: ?UserEmail }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [User, { id: ?String, name: ?String, username: ?(true or false), password: ?(true or false), staged: ?(true or false), active: ?(true or false), admin: ?(true or false), moderator: ?(true or false) }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [UserEmail, String]  errors=0 dyn=0
+RUN (typed) (UserEmail.exists?(arg0)); 
+RUN (typed) (UserEmail.exists?(arg0)); 
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [UserEmail, User]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [UserEmail, UserEmail]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [UserEmail, true or false]  errors=0 dyn=0
+RUN (typed) (UserEmail.exists?(true)); 
+RUN (typed) (UserEmail.exists?(true)); 
+RUN (typed) (UserEmail.exists?(false)); 
+RUN (typed) (UserEmail.exists?(false)); 
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [UserEmail, { id: ?String }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [UserEmail, { id: ?User }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [UserEmail, { id: ?UserEmail }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))  holes: [UserEmail, { id: ?(true or false) }]  errors=0 dyn=0
+ITER  expand (type): (hole 2 {:hash_depth=>0, :method_arg=>false, :variance=>:+})  holes: [true or false]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hole 1 {:hash_depth=>0, :method_arg=>true, :variance  holes: [String]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hole 1 {:hash_depth=>0, :method_arg=>true, :variance  holes: [User]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hole 1 {:hash_depth=>0, :method_arg=>true, :variance  holes: [UserEmail]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hole 1 {:hash_depth=>0, :method_arg=>true, :variance  holes: [true or false]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :id) (hole 0 {:hash_depth=>1})))))  holes: [User]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hole 1 {:hash_depth=>0, :method_arg=>true, :variance  holes: [{ id: ?User }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :id) (hole 0 {:hash_depth=>1})))))  holes: [UserEmail]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hole 1 {:hash_depth=>0, :method_arg=>true, :variance  holes: [{ id: ?UserEmail }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :name) (hole 0 {:hash_depth=>1})))))  holes: [true or false]  errors=0 dyn=0
+RUN (typed) (User.exists?(name: true)); 
+RUN (typed) (User.exists?(name: true)); 
+RUN (typed) (User.exists?(name: false)); 
+RUN (typed) (User.exists?(name: false)); 
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hole 1 {:hash_depth=>0, :method_arg=>true, :variance  holes: [{ id: ?User, name: ?(true or false) }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hole 1 {:hash_depth=>0, :method_arg=>true, :variance  holes: [{ id: ?UserEmail, name: ?(true or false) }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :username) (hole 0 {:hash_depth=>1})  holes: [true or false]  errors=0 dyn=0
+RUN (typed) (User.exists?(username: true)); 
+RUN (typed) (User.exists?(username: true)); 
+RUN (typed) (User.exists?(username: false)); 
+RUN (typed) (User.exists?(username: false)); 
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hole 1 {:hash_depth=>0, :method_arg=>true, :variance  holes: [{ id: ?User, name: ?(true or false), username: ?(true or false) }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :password) (hole 0 {:hash_depth=>1})  holes: [String]  errors=0 dyn=0
+RUN (typed) (User.exists?(password: arg0)); 
+RUN (typed) (User.exists?(password: arg0)); 
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hole 1 {:hash_depth=>0, :method_arg=>true, :variance  holes: [{ id: ?UserEmail, name: ?(true or false), password: ?String }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :staged) (hole 0 {:hash_depth=>1})))  holes: [String]  errors=0 dyn=0
+RUN (typed) (User.exists?(staged: arg0)); 
+RUN (typed) (User.exists?(staged: arg0)); 
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hole 1 {:hash_depth=>0, :method_arg=>true, :variance  holes: [{ id: ?User, name: ?(true or false), username: ?(true or false), staged: ?String }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :staged) (hole 0 {:hash_depth=>1})))  holes: [User]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hole 1 {:hash_depth=>0, :method_arg=>true, :variance  holes: [{ id: ?UserEmail, name: ?(true or false), password: ?String, staged: ?User }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :id) (hole 0 {:hash_depth=>1})))))  holes: [true or false]  errors=0 dyn=0
+RUN (typed) (User.exists?(id: true)); 
+RUN (typed) (User.exists?(id: true)); 
+RUN (typed) (User.exists?(id: false)); 
+RUN (typed) (User.exists?(id: false)); 
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :username) (hole 0 {:hash_depth=>1})  holes: [String]  errors=0 dyn=0
+RUN (typed) (User.exists?(username: arg0)); 
+RUN (typed) (User.exists?(username: arg0)); 
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :password) (hole 0 {:hash_depth=>1})  holes: [true or false]  errors=0 dyn=0
+RUN (typed) (User.exists?(password: true)); 
+RUN (typed) (User.exists?(password: true)); 
+RUN (typed) (User.exists?(password: false)); 
+RUN (typed) (User.exists?(password: false)); 
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :staged) (hole 0 {:hash_depth=>1})))  holes: [UserEmail]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hole 1 {:hash_depth=>0, :method_arg=>true, :variance  holes: [{ id: ?(true or false), username: ?String, password: ?(true or false), staged: ?UserEmail }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :active) (hole 0 {:hash_depth=>1})))  holes: [String]  errors=0 dyn=0
+RUN (typed) (User.exists?(active: arg0)); 
+RUN (typed) (User.exists?(active: arg0)); 
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hole 1 {:hash_depth=>0, :method_arg=>true, :variance  holes: [{ id: ?User, name: ?(true or false), username: ?(true or false), staged: ?String, active: ?String }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :active) (hole 0 {:hash_depth=>1})))  holes: [User]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hole 1 {:hash_depth=>0, :method_arg=>true, :variance  holes: [{ id: ?UserEmail, name: ?(true or false), password: ?String, staged: ?User, active: ?User }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :active) (hole 0 {:hash_depth=>1})))  holes: [UserEmail]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hole 1 {:hash_depth=>0, :method_arg=>true, :variance  holes: [{ id: ?(true or false), username: ?String, password: ?(true or false), staged: ?UserEmail, active: ?UserEmail }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :admin) (hole 0 {:hash_depth=>1}))))  holes: [String]  errors=0 dyn=0
+RUN (typed) (User.exists?(admin: arg0)); 
+RUN (typed) (User.exists?(admin: arg0)); 
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hole 1 {:hash_depth=>0, :method_arg=>true, :variance  holes: [{ id: ?User, name: ?(true or false), username: ?(true or false), staged: ?String, active: ?String, admin: ?String }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :admin) (hole 0 {:hash_depth=>1}))))  holes: [User]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hole 1 {:hash_depth=>0, :method_arg=>true, :variance  holes: [{ id: ?UserEmail, name: ?(true or false), password: ?String, staged: ?User, active: ?User, admin: ?User }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :admin) (hole 0 {:hash_depth=>1}))))  holes: [UserEmail]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hole 1 {:hash_depth=>0, :method_arg=>true, :variance  holes: [{ id: ?(true or false), username: ?String, password: ?(true or false), staged: ?UserEmail, active: ?UserEmail, admin: ?UserEmail }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :moderator) (hole 0 {:hash_depth=>1}  holes: [String]  errors=0 dyn=0
+RUN (typed) (User.exists?(moderator: arg0)); 
+RUN (typed) (User.exists?(moderator: arg0)); 
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hole 1 {:hash_depth=>0, :method_arg=>true, :variance  holes: [{ id: ?User, name: ?(true or false), username: ?(true or false), staged: ?String, active: ?String, admin: ?String, moderator: ?String }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :moderator) (hole 0 {:hash_depth=>1}  holes: [User]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hole 1 {:hash_depth=>0, :method_arg=>true, :variance  holes: [{ id: ?UserEmail, name: ?(true or false), password: ?String, staged: ?User, active: ?User, admin: ?User, moderator: ?User }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :moderator) (hole 0 {:hash_depth=>1}  holes: [UserEmail]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hole 1 {:hash_depth=>0, :method_arg=>true, :variance  holes: [{ id: ?(true or false), username: ?String, password: ?(true or false), staged: ?UserEmail, active: ?UserEmail, admin: ?UserEmail, moderator: ?UserEmail }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :id) (hole 0 {:hash_depth=>1})))))  holes: [String]  errors=0 dyn=0
+RUN (typed) (User.exists?(id: arg0)); 
+RUN (typed) (User.exists?(id: arg0)); 
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :name) (hole 0 {:hash_depth=>1})))))  holes: [String]  errors=0 dyn=0
+RUN (typed) (User.exists?(name: arg0)); 
+RUN (typed) (User.exists?(name: arg0)); 
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :staged) (hole 0 {:hash_depth=>1})))  holes: [true or false]  errors=0 dyn=0
+RUN (typed) (User.exists?(staged: true)); 
+RUN (typed) (User.exists?(staged: true)); 
+RUN (typed) (User.exists?(staged: false)); 
+RUN (typed) (User.exists?(staged: false)); 
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :active) (hole 0 {:hash_depth=>1})))  holes: [true or false]  errors=0 dyn=0
+RUN (typed) (User.exists?(active: true)); 
+RUN (typed) (User.exists?(active: true)); 
+RUN (typed) (User.exists?(active: false)); 
+RUN (typed) (User.exists?(active: false)); 
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :admin) (hole 0 {:hash_depth=>1}))))  holes: [true or false]  errors=0 dyn=0
+RUN (typed) (User.exists?(admin: true)); 
+RUN (typed) (User.exists?(admin: true)); 
+RUN (typed) (User.exists?(admin: false)); 
+RUN (typed) (User.exists?(admin: false)); 
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :moderator) (hole 0 {:hash_depth=>1}  holes: [true or false]  errors=0 dyn=0
+RUN (typed) (User.exists?(moderator: true)); 
+RUN (typed) (User.exists?(moderator: true)); 
+RUN (typed) (User.exists?(moderator: false)); 
+RUN (typed) (User.exists?(moderator: false)); 
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hole 1 {:hash_depth=>0, :method_arg=>true, :variance  holes: [{ id: ?String, name: ?String, username: ?(true or false), password: ?(true or false), staged: ?(true or false), active: ?(true or false), admin: ?(true or false), moderator: ?(true or false) }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar UserEmail(id: integer, email: string, primary: boolean, user_id: integer)) :exists? (hole 1 {:hash_depth=>0, :method_arg=>true, :variance=>:+})))  holes: [String]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar UserEmail(id: integer, email: string, primary: boolean, user_id: integer)) :exists? (hole 1 {:hash_depth=>0, :method_arg=>true, :variance=>:+})))  holes: [User]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar UserEmail(id: integer, email: string, primary: boolean, user_id: integer)) :exists? (hole 1 {:hash_depth=>0, :method_arg=>true, :variance=>:+})))  holes: [UserEmail]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar UserEmail(id: integer, email: string, primary: boolean, user_id: integer)) :exists? (hole 1 {:hash_depth=>0, :method_arg=>true, :variance=>:+})))  holes: [true or false]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar UserEmail(id: integer, email: string, primary: boolean, user_id: integer)) :exists? (hash (pair (sym :id) (hole 0 {:hash_depth=>1})))))  holes: [String]  errors=0 dyn=0
+RUN (typed) (UserEmail.exists?(id: arg0)); 
+RUN (typed) (UserEmail.exists?(id: arg0)); 
+ITER  expand (type): (begin (send (lvar UserEmail(id: integer, email: string, primary: boolean, user_id: integer)) :exists? (hole 1 {:hash_depth=>0, :method_arg=>true, :variance=>:+})))  holes: [{ id: ?String }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar UserEmail(id: integer, email: string, primary: boolean, user_id: integer)) :exists? (hash (pair (sym :id) (hole 0 {:hash_depth=>1})))))  holes: [User]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar UserEmail(id: integer, email: string, primary: boolean, user_id: integer)) :exists? (hole 1 {:hash_depth=>0, :method_arg=>true, :variance=>:+})))  holes: [{ id: ?User }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar UserEmail(id: integer, email: string, primary: boolean, user_id: integer)) :exists? (hash (pair (sym :id) (hole 0 {:hash_depth=>1})))))  holes: [UserEmail]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar UserEmail(id: integer, email: string, primary: boolean, user_id: integer)) :exists? (hole 1 {:hash_depth=>0, :method_arg=>true, :variance=>:+})))  holes: [{ id: ?UserEmail }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar UserEmail(id: integer, email: string, primary: boolean, user_id: integer)) :exists? (hash (pair (sym :id) (hole 0 {:hash_depth=>1})))))  holes: [true or false]  errors=0 dyn=0
+RUN (typed) (UserEmail.exists?(id: true)); 
+RUN (typed) (UserEmail.exists?(id: true)); 
+RUN (typed) (UserEmail.exists?(id: false)); 
+RUN (typed) (UserEmail.exists?(id: false)); 
+ITER  expand (type): (begin (send (lvar UserEmail(id: integer, email: string, primary: boolean, user_id: integer)) :exists? (hole 1 {:hash_depth=>0, :method_arg=>true, :variance=>:+})))  holes: [{ id: ?(true or false) }]  errors=0 dyn=0
+ITER  expand (type): (send (begin (send (begin (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true})) :!)) :!)  holes: [String]  errors=0 dyn=0
+RUN (typed) !(!(arg0))
+RUN (typed) !(!(arg0))
+ITER  expand (type): (send (begin (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))) :!)  holes: [User, String]  errors=0 dyn=0
+RUN (typed) !((User.exists?(arg0)))
+RUN (typed) !((User.exists?(arg0)))
+ITER  expand (type): (send (begin (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))) :!)  holes: [User, User]  errors=0 dyn=0
+ITER  expand (type): (send (begin (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))) :!)  holes: [User, UserEmail]  errors=0 dyn=0
+ITER  expand (type): (send (begin (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))) :!)  holes: [User, true or false]  errors=0 dyn=0
+RUN (typed) !((User.exists?(true)))
+RUN (typed) !((User.exists?(true)))
+RUN (typed) !((User.exists?(false)))
+RUN (typed) !((User.exists?(false)))
+ITER  expand (type): (send (begin (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))) :!)  holes: [User, { id: ?User }]  errors=0 dyn=0
+ITER  expand (type): (send (begin (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))) :!)  holes: [User, { id: ?UserEmail }]  errors=0 dyn=0
+ITER  expand (type): (send (begin (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))) :!)  holes: [User, { id: ?User, name: ?(true or false) }]  errors=0 dyn=0
+ITER  expand (type): (send (begin (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))) :!)  holes: [User, { id: ?UserEmail, name: ?(true or false) }]  errors=0 dyn=0
+ITER  expand (type): (send (begin (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))) :!)  holes: [User, { id: ?User, name: ?(true or false), username: ?(true or false) }]  errors=0 dyn=0
+ITER  expand (type): (send (begin (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))) :!)  holes: [User, { id: ?UserEmail, name: ?(true or false), password: ?String }]  errors=0 dyn=0
+ITER  expand (type): (send (begin (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))) :!)  holes: [User, { id: ?User, name: ?(true or false), username: ?(true or false), staged: ?String }]  errors=0 dyn=0
+ITER  expand (type): (send (begin (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))) :!)  holes: [User, { id: ?UserEmail, name: ?(true or false), password: ?String, staged: ?User }]  errors=0 dyn=0
+ITER  expand (type): (send (begin (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))) :!)  holes: [User, { id: ?(true or false), username: ?String, password: ?(true or false), staged: ?UserEmail }]  errors=0 dyn=0
+ITER  expand (type): (send (begin (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))) :!)  holes: [User, { id: ?User, name: ?(true or false), username: ?(true or false), staged: ?String, active: ?String }]  errors=0 dyn=0
+ITER  expand (type): (send (begin (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))) :!)  holes: [User, { id: ?UserEmail, name: ?(true or false), password: ?String, staged: ?User, active: ?User }]  errors=0 dyn=0
+ITER  expand (type): (send (begin (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))) :!)  holes: [User, { id: ?(true or false), username: ?String, password: ?(true or false), staged: ?UserEmail, active: ?UserEmail }]  errors=0 dyn=0
+ITER  expand (type): (send (begin (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))) :!)  holes: [User, { id: ?User, name: ?(true or false), username: ?(true or false), staged: ?String, active: ?String, admin: ?String }]  errors=0 dyn=0
+ITER  expand (type): (send (begin (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))) :!)  holes: [User, { id: ?UserEmail, name: ?(true or false), password: ?String, staged: ?User, active: ?User, admin: ?User }]  errors=0 dyn=0
+ITER  expand (type): (send (begin (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))) :!)  holes: [User, { id: ?(true or false), username: ?String, password: ?(true or false), staged: ?UserEmail, active: ?UserEmail, admin: ?UserEmail }]  errors=0 dyn=0
+ITER  expand (type): (send (begin (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))) :!)  holes: [User, { id: ?User, name: ?(true or false), username: ?(true or false), staged: ?String, active: ?String, admin: ?String, moderator: ?String }]  errors=0 dyn=0
+ITER  expand (type): (send (begin (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))) :!)  holes: [User, { id: ?UserEmail, name: ?(true or false), password: ?String, staged: ?User, active: ?User, admin: ?User, moderator: ?User }]  errors=0 dyn=0
+ITER  expand (type): (send (begin (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))) :!)  holes: [User, { id: ?(true or false), username: ?String, password: ?(true or false), staged: ?UserEmail, active: ?UserEmail, admin: ?UserEmail, moderator: ?UserEmail }]  errors=0 dyn=0
+ITER  expand (type): (send (begin (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))) :!)  holes: [User, { id: ?String, name: ?String, username: ?(true or false), password: ?(true or false), staged: ?(true or false), active: ?(true or false), admin: ?(true or false), moderator: ?(true or false) }]  errors=0 dyn=0
+ITER  expand (type): (send (begin (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))) :!)  holes: [UserEmail, String]  errors=0 dyn=0
+RUN (typed) !((UserEmail.exists?(arg0)))
+RUN (typed) !((UserEmail.exists?(arg0)))
+ITER  expand (type): (send (begin (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))) :!)  holes: [UserEmail, User]  errors=0 dyn=0
+ITER  expand (type): (send (begin (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))) :!)  holes: [UserEmail, UserEmail]  errors=0 dyn=0
+ITER  expand (type): (send (begin (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))) :!)  holes: [UserEmail, true or false]  errors=0 dyn=0
+RUN (typed) !((UserEmail.exists?(true)))
+RUN (typed) !((UserEmail.exists?(true)))
+RUN (typed) !((UserEmail.exists?(false)))
+RUN (typed) !((UserEmail.exists?(false)))
+ITER  expand (type): (send (begin (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))) :!)  holes: [UserEmail, { id: ?String }]  errors=0 dyn=0
+ITER  expand (type): (send (begin (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))) :!)  holes: [UserEmail, { id: ?User }]  errors=0 dyn=0
+ITER  expand (type): (send (begin (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))) :!)  holes: [UserEmail, { id: ?UserEmail }]  errors=0 dyn=0
+ITER  expand (type): (send (begin (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg=>true})))) :!)  holes: [UserEmail, { id: ?(true or false) }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (send (begin (hole 0 {:hash_depth=>0, :limit_depth=>t  holes: [String]  errors=0 dyn=0
+RUN (typed) (User.exists?(!(arg0))); 
+RUN (typed) (User.exists?(!(arg0))); 
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>t  holes: [User, String]  errors=0 dyn=0
+RUN (typed) (User.exists?((User.exists?(arg0)))); 
+RUN (typed) (User.exists?((User.exists?(arg0)))); 
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>t  holes: [User, User]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>t  holes: [User, UserEmail]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>t  holes: [User, true or false]  errors=0 dyn=0
+RUN (typed) (User.exists?((User.exists?(true)))); 
+RUN (typed) (User.exists?((User.exists?(true)))); 
+RUN (typed) (User.exists?((User.exists?(false)))); 
+RUN (typed) (User.exists?((User.exists?(false)))); 
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>t  holes: [User, { id: ?User }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>t  holes: [User, { id: ?UserEmail }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>t  holes: [User, { id: ?User, name: ?(true or false) }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>t  holes: [User, { id: ?UserEmail, name: ?(true or false) }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>t  holes: [User, { id: ?User, name: ?(true or false), username: ?(true or false) }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>t  holes: [User, { id: ?UserEmail, name: ?(true or false), password: ?String }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>t  holes: [User, { id: ?User, name: ?(true or false), username: ?(true or false), staged: ?String }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>t  holes: [User, { id: ?UserEmail, name: ?(true or false), password: ?String, staged: ?User }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>t  holes: [User, { id: ?(true or false), username: ?String, password: ?(true or false), staged: ?UserEmail }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>t  holes: [User, { id: ?User, name: ?(true or false), username: ?(true or false), staged: ?String, active: ?String }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>t  holes: [User, { id: ?UserEmail, name: ?(true or false), password: ?String, staged: ?User, active: ?User }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>t  holes: [User, { id: ?(true or false), username: ?String, password: ?(true or false), staged: ?UserEmail, active: ?UserEmail }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>t  holes: [User, { id: ?User, name: ?(true or false), username: ?(true or false), staged: ?String, active: ?String, admin: ?String }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>t  holes: [User, { id: ?UserEmail, name: ?(true or false), password: ?String, staged: ?User, active: ?User, admin: ?User }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>t  holes: [User, { id: ?(true or false), username: ?String, password: ?(true or false), staged: ?UserEmail, active: ?UserEmail, admin: ?UserEmail }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>t  holes: [User, { id: ?User, name: ?(true or false), username: ?(true or false), staged: ?String, active: ?String, admin: ?String, moderator: ?String }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>t  holes: [User, { id: ?UserEmail, name: ?(true or false), password: ?String, staged: ?User, active: ?User, admin: ?User, moderator: ?User }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>t  holes: [User, { id: ?(true or false), username: ?String, password: ?(true or false), staged: ?UserEmail, active: ?UserEmail, admin: ?UserEmail, moderator: ?UserEmail }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>t  holes: [User, { id: ?String, name: ?String, username: ?(true or false), password: ?(true or false), staged: ?(true or false), active: ?(true or false), admin: ?(true or false), moderator: ?(true or false) }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>t  holes: [UserEmail, String]  errors=0 dyn=0
+RUN (typed) (User.exists?((UserEmail.exists?(arg0)))); 
+RUN (typed) (User.exists?((UserEmail.exists?(arg0)))); 
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>t  holes: [UserEmail, User]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>t  holes: [UserEmail, UserEmail]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>t  holes: [UserEmail, true or false]  errors=0 dyn=0
+RUN (typed) (User.exists?((UserEmail.exists?(true)))); 
+RUN (typed) (User.exists?((UserEmail.exists?(true)))); 
+RUN (typed) (User.exists?((UserEmail.exists?(false)))); 
+RUN (typed) (User.exists?((UserEmail.exists?(false)))); 
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>t  holes: [UserEmail, { id: ?String }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>t  holes: [UserEmail, { id: ?User }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>t  holes: [UserEmail, { id: ?UserEmail }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>t  holes: [UserEmail, { id: ?(true or false) }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar UserEmail(id: integer, email: string, primary: boolean, user_id: integer)) :exists? (send (begin (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true})) :!)))  holes: [String]  errors=0 dyn=0
+RUN (typed) (UserEmail.exists?(!(arg0))); 
+RUN (typed) (UserEmail.exists?(!(arg0))); 
+ITER  expand (type): (begin (send (lvar UserEmail(id: integer, email: string, primary: boolean, user_id: integer)) :exists? (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg  holes: [User, String]  errors=0 dyn=0
+RUN (typed) (UserEmail.exists?((User.exists?(arg0)))); 
+RUN (typed) (UserEmail.exists?((User.exists?(arg0)))); 
+ITER  expand (type): (begin (send (lvar UserEmail(id: integer, email: string, primary: boolean, user_id: integer)) :exists? (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg  holes: [User, User]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar UserEmail(id: integer, email: string, primary: boolean, user_id: integer)) :exists? (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg  holes: [User, UserEmail]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar UserEmail(id: integer, email: string, primary: boolean, user_id: integer)) :exists? (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg  holes: [User, true or false]  errors=0 dyn=0
+RUN (typed) (UserEmail.exists?((User.exists?(true)))); 
+RUN (typed) (UserEmail.exists?((User.exists?(true)))); 
+RUN (typed) (UserEmail.exists?((User.exists?(false)))); 
+RUN (typed) (UserEmail.exists?((User.exists?(false)))); 
+ITER  expand (type): (begin (send (lvar UserEmail(id: integer, email: string, primary: boolean, user_id: integer)) :exists? (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg  holes: [User, { id: ?User }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar UserEmail(id: integer, email: string, primary: boolean, user_id: integer)) :exists? (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg  holes: [User, { id: ?UserEmail }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar UserEmail(id: integer, email: string, primary: boolean, user_id: integer)) :exists? (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg  holes: [User, { id: ?User, name: ?(true or false) }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar UserEmail(id: integer, email: string, primary: boolean, user_id: integer)) :exists? (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg  holes: [User, { id: ?UserEmail, name: ?(true or false) }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar UserEmail(id: integer, email: string, primary: boolean, user_id: integer)) :exists? (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg  holes: [User, { id: ?User, name: ?(true or false), username: ?(true or false) }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar UserEmail(id: integer, email: string, primary: boolean, user_id: integer)) :exists? (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg  holes: [User, { id: ?UserEmail, name: ?(true or false), password: ?String }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar UserEmail(id: integer, email: string, primary: boolean, user_id: integer)) :exists? (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg  holes: [User, { id: ?User, name: ?(true or false), username: ?(true or false), staged: ?String }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar UserEmail(id: integer, email: string, primary: boolean, user_id: integer)) :exists? (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg  holes: [User, { id: ?UserEmail, name: ?(true or false), password: ?String, staged: ?User }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar UserEmail(id: integer, email: string, primary: boolean, user_id: integer)) :exists? (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg  holes: [User, { id: ?(true or false), username: ?String, password: ?(true or false), staged: ?UserEmail }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar UserEmail(id: integer, email: string, primary: boolean, user_id: integer)) :exists? (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg  holes: [User, { id: ?User, name: ?(true or false), username: ?(true or false), staged: ?String, active: ?String }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar UserEmail(id: integer, email: string, primary: boolean, user_id: integer)) :exists? (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg  holes: [User, { id: ?UserEmail, name: ?(true or false), password: ?String, staged: ?User, active: ?User }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar UserEmail(id: integer, email: string, primary: boolean, user_id: integer)) :exists? (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg  holes: [User, { id: ?(true or false), username: ?String, password: ?(true or false), staged: ?UserEmail, active: ?UserEmail }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar UserEmail(id: integer, email: string, primary: boolean, user_id: integer)) :exists? (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg  holes: [User, { id: ?User, name: ?(true or false), username: ?(true or false), staged: ?String, active: ?String, admin: ?String }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar UserEmail(id: integer, email: string, primary: boolean, user_id: integer)) :exists? (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg  holes: [User, { id: ?UserEmail, name: ?(true or false), password: ?String, staged: ?User, active: ?User, admin: ?User }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar UserEmail(id: integer, email: string, primary: boolean, user_id: integer)) :exists? (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg  holes: [User, { id: ?(true or false), username: ?String, password: ?(true or false), staged: ?UserEmail, active: ?UserEmail, admin: ?UserEmail }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar UserEmail(id: integer, email: string, primary: boolean, user_id: integer)) :exists? (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg  holes: [User, { id: ?User, name: ?(true or false), username: ?(true or false), staged: ?String, active: ?String, admin: ?String, moderator: ?String }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar UserEmail(id: integer, email: string, primary: boolean, user_id: integer)) :exists? (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg  holes: [User, { id: ?UserEmail, name: ?(true or false), password: ?String, staged: ?User, active: ?User, admin: ?User, moderator: ?User }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar UserEmail(id: integer, email: string, primary: boolean, user_id: integer)) :exists? (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg  holes: [User, { id: ?(true or false), username: ?String, password: ?(true or false), staged: ?UserEmail, active: ?UserEmail, admin: ?UserEmail, moderator: ?UserEmail }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar UserEmail(id: integer, email: string, primary: boolean, user_id: integer)) :exists? (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg  holes: [User, { id: ?String, name: ?String, username: ?(true or false), password: ?(true or false), staged: ?(true or false), active: ?(true or false), admin: ?(true or false), moderator: ?(true or false) }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar UserEmail(id: integer, email: string, primary: boolean, user_id: integer)) :exists? (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg  holes: [UserEmail, String]  errors=0 dyn=0
+RUN (typed) (UserEmail.exists?((UserEmail.exists?(arg0)))); 
+RUN (typed) (UserEmail.exists?((UserEmail.exists?(arg0)))); 
+ITER  expand (type): (begin (send (lvar UserEmail(id: integer, email: string, primary: boolean, user_id: integer)) :exists? (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg  holes: [UserEmail, User]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar UserEmail(id: integer, email: string, primary: boolean, user_id: integer)) :exists? (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg  holes: [UserEmail, UserEmail]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar UserEmail(id: integer, email: string, primary: boolean, user_id: integer)) :exists? (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg  holes: [UserEmail, true or false]  errors=0 dyn=0
+RUN (typed) (UserEmail.exists?((UserEmail.exists?(true)))); 
+RUN (typed) (UserEmail.exists?((UserEmail.exists?(true)))); 
+RUN (typed) (UserEmail.exists?((UserEmail.exists?(false)))); 
+RUN (typed) (UserEmail.exists?((UserEmail.exists?(false)))); 
+ITER  expand (type): (begin (send (lvar UserEmail(id: integer, email: string, primary: boolean, user_id: integer)) :exists? (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg  holes: [UserEmail, { id: ?String }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar UserEmail(id: integer, email: string, primary: boolean, user_id: integer)) :exists? (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg  holes: [UserEmail, { id: ?User }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar UserEmail(id: integer, email: string, primary: boolean, user_id: integer)) :exists? (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg  holes: [UserEmail, { id: ?UserEmail }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar UserEmail(id: integer, email: string, primary: boolean, user_id: integer)) :exists? (begin (send (hole 0 {:hash_depth=>0, :limit_depth=>true, :recv=>true}) :exists? (hole 0 {:hash_depth=>0, :method_arg  holes: [UserEmail, { id: ?(true or false) }]  errors=0 dyn=0
+ITER  expand (type): (hole 3 {:hash_depth=>0, :method_arg=>false, :variance=>:+})  holes: [true or false]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hole 2 {:hash_depth=>0, :method_arg=>true, :variance  holes: [String]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hole 2 {:hash_depth=>0, :method_arg=>true, :variance  holes: [User]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hole 2 {:hash_depth=>0, :method_arg=>true, :variance  holes: [UserEmail]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hole 2 {:hash_depth=>0, :method_arg=>true, :variance  holes: [true or false]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :id) (hole 1 {:hash_depth=>1, :metho  holes: [User]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hole 2 {:hash_depth=>0, :method_arg=>true, :variance  holes: [{ id: ?User }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :id) (hole 1 {:hash_depth=>1, :metho  holes: [UserEmail]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hole 2 {:hash_depth=>0, :method_arg=>true, :variance  holes: [{ id: ?UserEmail }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :name) (hole 1 {:hash_depth=>1, :met  holes: [true or false]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hole 2 {:hash_depth=>0, :method_arg=>true, :variance  holes: [{ id: ?User, name: ?(true or false) }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hole 2 {:hash_depth=>0, :method_arg=>true, :variance  holes: [{ id: ?UserEmail, name: ?(true or false) }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :username) (hole 1 {:hash_depth=>1,   holes: [true or false]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hole 2 {:hash_depth=>0, :method_arg=>true, :variance  holes: [{ id: ?User, name: ?(true or false), username: ?(true or false) }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :password) (hole 1 {:hash_depth=>1,   holes: [String]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hole 2 {:hash_depth=>0, :method_arg=>true, :variance  holes: [{ id: ?UserEmail, name: ?(true or false), password: ?String }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :staged) (hole 1 {:hash_depth=>1, :m  holes: [String]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hole 2 {:hash_depth=>0, :method_arg=>true, :variance  holes: [{ id: ?User, name: ?(true or false), username: ?(true or false), staged: ?String }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :staged) (hole 1 {:hash_depth=>1, :m  holes: [User]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hole 2 {:hash_depth=>0, :method_arg=>true, :variance  holes: [{ id: ?UserEmail, name: ?(true or false), password: ?String, staged: ?User }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :id) (hole 1 {:hash_depth=>1, :metho  holes: [true or false]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :username) (hole 1 {:hash_depth=>1,   holes: [String]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :password) (hole 1 {:hash_depth=>1,   holes: [true or false]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :staged) (hole 1 {:hash_depth=>1, :m  holes: [UserEmail]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hole 2 {:hash_depth=>0, :method_arg=>true, :variance  holes: [{ id: ?(true or false), username: ?String, password: ?(true or false), staged: ?UserEmail }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :active) (hole 1 {:hash_depth=>1, :m  holes: [String]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hole 2 {:hash_depth=>0, :method_arg=>true, :variance  holes: [{ id: ?User, name: ?(true or false), username: ?(true or false), staged: ?String, active: ?String }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :active) (hole 1 {:hash_depth=>1, :m  holes: [User]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hole 2 {:hash_depth=>0, :method_arg=>true, :variance  holes: [{ id: ?UserEmail, name: ?(true or false), password: ?String, staged: ?User, active: ?User }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :active) (hole 1 {:hash_depth=>1, :m  holes: [UserEmail]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hole 2 {:hash_depth=>0, :method_arg=>true, :variance  holes: [{ id: ?(true or false), username: ?String, password: ?(true or false), staged: ?UserEmail, active: ?UserEmail }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :admin) (hole 1 {:hash_depth=>1, :me  holes: [String]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hole 2 {:hash_depth=>0, :method_arg=>true, :variance  holes: [{ id: ?User, name: ?(true or false), username: ?(true or false), staged: ?String, active: ?String, admin: ?String }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :admin) (hole 1 {:hash_depth=>1, :me  holes: [User]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hole 2 {:hash_depth=>0, :method_arg=>true, :variance  holes: [{ id: ?UserEmail, name: ?(true or false), password: ?String, staged: ?User, active: ?User, admin: ?User }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :admin) (hole 1 {:hash_depth=>1, :me  holes: [UserEmail]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hole 2 {:hash_depth=>0, :method_arg=>true, :variance  holes: [{ id: ?(true or false), username: ?String, password: ?(true or false), staged: ?UserEmail, active: ?UserEmail, admin: ?UserEmail }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :moderator) (hole 1 {:hash_depth=>1,  holes: [String]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hole 2 {:hash_depth=>0, :method_arg=>true, :variance  holes: [{ id: ?User, name: ?(true or false), username: ?(true or false), staged: ?String, active: ?String, admin: ?String, moderator: ?String }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :moderator) (hole 1 {:hash_depth=>1,  holes: [User]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hole 2 {:hash_depth=>0, :method_arg=>true, :variance  holes: [{ id: ?UserEmail, name: ?(true or false), password: ?String, staged: ?User, active: ?User, admin: ?User, moderator: ?User }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :moderator) (hole 1 {:hash_depth=>1,  holes: [UserEmail]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hole 2 {:hash_depth=>0, :method_arg=>true, :variance  holes: [{ id: ?(true or false), username: ?String, password: ?(true or false), staged: ?UserEmail, active: ?UserEmail, admin: ?UserEmail, moderator: ?UserEmail }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :id) (hole 1 {:hash_depth=>1, :metho  holes: [String]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :name) (hole 1 {:hash_depth=>1, :met  holes: [String]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :staged) (hole 1 {:hash_depth=>1, :m  holes: [true or false]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :active) (hole 1 {:hash_depth=>1, :m  holes: [true or false]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :admin) (hole 1 {:hash_depth=>1, :me  holes: [true or false]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :moderator) (hole 1 {:hash_depth=>1,  holes: [true or false]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hole 2 {:hash_depth=>0, :method_arg=>true, :variance  holes: [{ id: ?String, name: ?String, username: ?(true or false), password: ?(true or false), staged: ?(true or false), active: ?(true or false), admin: ?(true or false), moderator: ?(true or false) }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar UserEmail(id: integer, email: string, primary: boolean, user_id: integer)) :exists? (hole 2 {:hash_depth=>0, :method_arg=>true, :variance=>:+})))  holes: [String]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar UserEmail(id: integer, email: string, primary: boolean, user_id: integer)) :exists? (hole 2 {:hash_depth=>0, :method_arg=>true, :variance=>:+})))  holes: [User]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar UserEmail(id: integer, email: string, primary: boolean, user_id: integer)) :exists? (hole 2 {:hash_depth=>0, :method_arg=>true, :variance=>:+})))  holes: [UserEmail]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar UserEmail(id: integer, email: string, primary: boolean, user_id: integer)) :exists? (hole 2 {:hash_depth=>0, :method_arg=>true, :variance=>:+})))  holes: [true or false]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar UserEmail(id: integer, email: string, primary: boolean, user_id: integer)) :exists? (hash (pair (sym :id) (hole 1 {:hash_depth=>1, :method_arg=>false, :variance=>:+})))))  holes: [String]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar UserEmail(id: integer, email: string, primary: boolean, user_id: integer)) :exists? (hole 2 {:hash_depth=>0, :method_arg=>true, :variance=>:+})))  holes: [{ id: ?String }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar UserEmail(id: integer, email: string, primary: boolean, user_id: integer)) :exists? (hash (pair (sym :id) (hole 1 {:hash_depth=>1, :method_arg=>false, :variance=>:+})))))  holes: [User]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar UserEmail(id: integer, email: string, primary: boolean, user_id: integer)) :exists? (hole 2 {:hash_depth=>0, :method_arg=>true, :variance=>:+})))  holes: [{ id: ?User }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar UserEmail(id: integer, email: string, primary: boolean, user_id: integer)) :exists? (hash (pair (sym :id) (hole 1 {:hash_depth=>1, :method_arg=>false, :variance=>:+})))))  holes: [UserEmail]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar UserEmail(id: integer, email: string, primary: boolean, user_id: integer)) :exists? (hole 2 {:hash_depth=>0, :method_arg=>true, :variance=>:+})))  holes: [{ id: ?UserEmail }]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar UserEmail(id: integer, email: string, primary: boolean, user_id: integer)) :exists? (hash (pair (sym :id) (hole 1 {:hash_depth=>1, :method_arg=>false, :variance=>:+})))))  holes: [true or false]  errors=0 dyn=0
+ITER  expand (type): (begin (send (lvar UserEmail(id: integer, email: string, primary: boolean, user_id: integer)) :exists? (hole 2 {:hash_depth=>0, :method_arg=>true, :variance=>:+})))  holes: [{ id: ?(true or false) }]  errors=0 dyn=0
+ITER  expand (type): (send (begin (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hole 1 {:hash_depth=>0, :method_arg=>tr  holes: [String]  errors=0 dyn=0
+ITER  expand (type): (send (begin (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hole 1 {:hash_depth=>0, :method_arg=>tr  holes: [User]  errors=0 dyn=0
+ITER  expand (type): (send (begin (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hole 1 {:hash_depth=>0, :method_arg=>tr  holes: [UserEmail]  errors=0 dyn=0
+ITER  expand (type): (send (begin (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hole 1 {:hash_depth=>0, :method_arg=>tr  holes: [true or false]  errors=0 dyn=0
+ITER  expand (type): (send (begin (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :id) (hole 0 {:hash_dep  holes: [User]  errors=0 dyn=0
+ITER  expand (type): (send (begin (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hole 1 {:hash_depth=>0, :method_arg=>tr  holes: [{ id: ?User }]  errors=0 dyn=0
+ITER  expand (type): (send (begin (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :id) (hole 0 {:hash_dep  holes: [UserEmail]  errors=0 dyn=0
+ITER  expand (type): (send (begin (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hole 1 {:hash_depth=>0, :method_arg=>tr  holes: [{ id: ?UserEmail }]  errors=0 dyn=0
+ITER  expand (type): (send (begin (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :name) (hole 0 {:hash_d  holes: [true or false]  errors=0 dyn=0
+RUN (typed) !((User.exists?(name: true)))
+RUN (typed) !((User.exists?(name: true)))
+RUN (typed) !((User.exists?(name: false)))
+RUN (typed) !((User.exists?(name: false)))
+ITER  expand (type): (send (begin (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hole 1 {:hash_depth=>0, :method_arg=>tr  holes: [{ id: ?User, name: ?(true or false) }]  errors=0 dyn=0
+ITER  expand (type): (send (begin (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hole 1 {:hash_depth=>0, :method_arg=>tr  holes: [{ id: ?UserEmail, name: ?(true or false) }]  errors=0 dyn=0
+ITER  expand (type): (send (begin (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :username) (hole 0 {:ha  holes: [true or false]  errors=0 dyn=0
+RUN (typed) !((User.exists?(username: true)))
+RUN (typed) !((User.exists?(username: true)))
+RUN (typed) !((User.exists?(username: false)))
+RUN (typed) !((User.exists?(username: false)))
+ITER  expand (type): (send (begin (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hole 1 {:hash_depth=>0, :method_arg=>tr  holes: [{ id: ?User, name: ?(true or false), username: ?(true or false) }]  errors=0 dyn=0
+ITER  expand (type): (send (begin (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :password) (hole 0 {:ha  holes: [String]  errors=0 dyn=0
+RUN (typed) !((User.exists?(password: arg0)))
+RUN (typed) !((User.exists?(password: arg0)))
+ITER  expand (type): (send (begin (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hole 1 {:hash_depth=>0, :method_arg=>tr  holes: [{ id: ?UserEmail, name: ?(true or false), password: ?String }]  errors=0 dyn=0
+ITER  expand (type): (send (begin (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :staged) (hole 0 {:hash  holes: [String]  errors=0 dyn=0
+RUN (typed) !((User.exists?(staged: arg0)))
+RUN (typed) !((User.exists?(staged: arg0)))
+ITER  expand (type): (send (begin (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hole 1 {:hash_depth=>0, :method_arg=>tr  holes: [{ id: ?User, name: ?(true or false), username: ?(true or false), staged: ?String }]  errors=0 dyn=0
+ITER  expand (type): (send (begin (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :staged) (hole 0 {:hash  holes: [User]  errors=0 dyn=0
+ITER  expand (type): (send (begin (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hole 1 {:hash_depth=>0, :method_arg=>tr  holes: [{ id: ?UserEmail, name: ?(true or false), password: ?String, staged: ?User }]  errors=0 dyn=0
+ITER  expand (type): (send (begin (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :id) (hole 0 {:hash_dep  holes: [true or false]  errors=0 dyn=0
+RUN (typed) !((User.exists?(id: true)))
+RUN (typed) !((User.exists?(id: true)))
+RUN (typed) !((User.exists?(id: false)))
+RUN (typed) !((User.exists?(id: false)))
+ITER  expand (type): (send (begin (begin (send (lvar User(id: integer, name: string, username: string, password: string, staged: boolean, active: boolean, admin: boolean, moderator: boolean)) :exists? (hash (pair (sym :username) (hole 0 {:ha  holes: [String]  errors=0 dyn=0
+RUN (typed) !((User.exists?(username: arg0)))
+RUN (typed) !((User.exists?(username: arg0)))
+SEARCH 8 end: found !((User.exists?(username: arg0)))
+RUN (typed) ((User.exists?(username: arg0))); 
+RUN (typed) ((User.exists?(username: arg0))); 
+RUN (typed) ((User.exists?(username: arg0))); 
+RUN (typed) ((User.exists?(username: arg0))); 
+COUNTS {:typed_runs=>193, :deprio=>2}
