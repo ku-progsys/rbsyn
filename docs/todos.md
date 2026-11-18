@@ -48,3 +48,6 @@ method. Do this before item 5.
     `TypeError: can't cast Class`, ActiveRecord's "pass the id" ArgumentError, `missing keyword`, NOT NULL / validation
     errors that say a key or setter is required). The scratchpad harnesses msg_tally.rb / survey.rb already collect the
     messages per run. (Noted 2026-11-17.)
+13. `finite_hash` (`expand_hole_pass.rb`) builds every key combination even when a recorded key failure already
+    rules a literal out (e.g. `UserEmail.exists?(name: □)` after `{name: ANY}` failed); the checker then prunes it
+    right after. Skip those keys at generation instead of building and pruning them. (Noted 2026-11-18.)
