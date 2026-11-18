@@ -139,7 +139,7 @@ class RefineTypesV3 < ::AST::Processor # AI generated
 
   # the call itself, once its receiver and arguments are typed: [status, type, node]
   def check_call(node, rebuilt, mth, trecv, targs)
-    signature = { :recvr => trecv, :args => targs, :method => mth }
+    signature = { :recvr => trecv, :args => targs, :method => mth, :arg_nodes => node.children[2..] } # AI altered (2026-11-18): argument nodes for key failures
 
     if @type_successes.keys.include?(mth) # a method of interest
       # nil results last, so a call fitting both a nil and a non-nil success takes the non-nil one
@@ -265,7 +265,8 @@ class RefineTypesV3 < ::AST::Processor # AI generated
     return :pass if recv.nil?
     return(recv == :exact ? :drop : :fail) if template[:args] == :ALL
     return :pass if template[:args].size != signature[:args].size
-    matches = [recv] + template[:args].zip(signature[:args]).map { |t, s| position_match(t, s) }
+    nodes = signature[:arg_nodes] || [] # AI generated (2026-11-18)
+    matches = [recv] + template[:args].zip(signature[:args]).each_with_index.map { |(t, s), i| position_match(t, s, nodes[i]) } # AI altered
     return :pass if matches.include?(nil)
     return :fail unless matches.all? { |m| m == :exact }
     template[:type_level] ? :drop : :fail
@@ -281,15 +282,24 @@ class RefineTypesV3 < ::AST::Processor # AI generated
   #   end
   #   known?(s) && sub?(s, t)
   # end
-  def position_match(t, s) # :exact, :super or nil (no match)
+  def position_match(t, s, n = nil) # :exact, :super or nil (no match)
     return :exact if t.equal?(:ANY)
     if t.is_a?(AnyKeysHash)
       return nil unless s.is_a?(RDL::Type::FiniteHashType) && s.elts.key?(t.key)
-      return :exact if t.type.equal?(:ANY)
-      v = s.elts[t.key]
-      return known?(v) ? fail_match(unopt(v), unopt(t.type)) : nil
+      # AI altered (2026-11-18): a key failure is :exact only for a hash literal that writes the key; any other hash
+      # (a hole, a call result) may lack the key, so it is :super (sorted back, not pruned)
+      v = s.elts[t.key] # AI generated
+      m = t.type.equal?(:ANY) ? :exact : (known?(v) ? fail_match(unopt(v), unopt(t.type)) : nil) # AI generated
+      return(m == :exact && !literal_key?(n, t.key) ? :super : m) # AI generated
     end
     known?(s) ? fail_match(s, t) : nil
+  end
+
+  # AI generated (2026-11-18): n is a hash literal with a pair for key k
+  def literal_key?(n, k)
+    n = n.children[0] while n.is_a?(TypedNode) && n.type == :begin && n.children.size == 1
+    n.is_a?(TypedNode) && n.type == :hash &&
+      n.children.any? { |c| c.is_a?(TypedNode) && c.type == :pair && c.children[0].children[0] == k }
   end
 
   # call type s against recorded failing type t: :exact if every member of s is a member of t, :super if some
