@@ -51,3 +51,12 @@ method. Do this before item 5.
 13. `finite_hash` (`expand_hole_pass.rb`) builds every key combination even when a recorded key failure already
     rules a literal out (e.g. `UserEmail.exists?(name: □)` after `{name: ANY}` failed); the checker then prunes it
     right after. Skip those keys at generation instead of building and pruning them. (Noted 2026-11-18.)
+14. Inference search is slow, not incomplete (2026-11-18): activate, unstage_user, discussion_build end with "No
+    candidates" because inference never learns a method on an object another call returned (activate needs
+    `arg0.email_tokens.first.token`, depth 3, for `EmailToken.confirm`). Observed in activate: every reachability call
+    during inference was depth 1; the depth-1 level (about 25 calls times every argument fill, column hashes included)
+    uses the whole budget (171 iterations). In the limit the search reaches every chain up to the cap, except
+    for two settings: holes deeper than INFO_MAX_HOLE_DEPTH (3) are never created in inference, and pruning
+    (wrong-type drop, learned failures) can cut a path. A better search technique is advisable: reach deeper chains
+    sooner (e.g. narrow depth-1 argument fills, or interleave depths) instead of strict smallest-first. For the
+    paper: complete up to the depth cap, minus prunes; slow in the width of each depth.
