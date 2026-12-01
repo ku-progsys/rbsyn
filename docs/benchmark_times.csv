@@ -61,3 +61,4 @@ date,benchmark,config,timeout_s,result,test_time_s,peak_mb,notes,log
 2026-11-18,diaspora/user_confirm_email,bench ,1200,PASS,64.98,181,inference 11:10:11 11:10:13 ,long_full1118/diaspora_user_confirm_email.log
 2026-11-18,diaspora/user_process_invite_acceptence,bench ,1200,PASS,0.76,,inference 11:11:17 11:11:17 ,long_full1118/diaspora_user_process_invite_acceptence.log
 2026-11-18,diaspora/pod_schedule_check_if_needed,bench ,1200,TIMEOUT,1200.01,754,STALLED_IN_INFERENCE; inference 10:59:31 10:59:31 ; Timeout::Error: execution expired /home/bryanr/.rbenv/versions/3.2.2/lib/ruby/gems/3.2.0/gems/timeout-0.4.2/lib/timeout.,long_full1118/diaspora_pod_schedule_check_if_needed.log
+2026-12-01,gitlab/discussion_build,bench ITERS=760,3600,NO_CANDIDATES,53.12,219,inference 17:15:54 17:16:47 ; RbSynError: No candidates found ,long_big1201/gitlab_discussion_build.log
