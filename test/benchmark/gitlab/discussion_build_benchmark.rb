@@ -12,7 +12,6 @@ describe "Gitlab" do
     RDL.type :DynamicType, :notes=, '(%dyn) -> %dyn', wrap: false, write: ['self'] # AI generated
     RDL.type :DynamicType, :noteable_id=, '(%dyn) -> %dyn', wrap: false, write: ['self'] # AI generated
     RDL.type :DynamicType, :id, '() -> %dyn', wrap: false, read: ['self'] # AI generated
-    RDL.type :DynamicType, :is_a?, '(%dyn) -> %dyn', wrap: false # AI generated
     RDL.type :DynamicType, :notes, '() -> %dyn', wrap: false, read: ['self'] # AI generated
     RDL.type :DynamicType, :count, '() -> %dyn', wrap: false # AI generated
     RDL.type :DynamicType, :first_note, '() -> %dyn', wrap: false, read: ['self'] # AI generated
@@ -24,7 +23,7 @@ describe "Gitlab" do
 
     # define :build, '(Array<GitlabNote>, GitlabMergeRequest) -> GitlabDiscussion', [GitlabDiscussion, GitlabMergeRequest, GitlabNote], prog_size: 30 do
     # AI altered: %dyn conversion (methods of interest = vanilla's solution + assertion calls; hashkeys = model columns)
-    define :build, '(Array<GitlabNote>, GitlabMergeRequest) -> GitlabDiscussion', [GitlabDiscussion, GitlabMergeRequest, GitlabNote], prog_size: 30, moi: [:new, :save, :notes=, :noteable_id=, :id, :is_a?, :notes, :count, :first_note, :noteable] do # AI generated
+    define :build, '(Array<GitlabNote>, GitlabMergeRequest) -> GitlabDiscussion', [GitlabDiscussion, GitlabMergeRequest, GitlabNote], prog_size: 30, moi: [:new, :save, :notes=, :noteable_id=, :id, :notes, :count, :first_note, :noteable] do # AI generated # AI altered (2026-12-01): is_a? removed from the %dyn window and moi; core Object method, typed by RDL ('(Class or Module) -> %bool')
       spec 'returns a discussion of the right type' do
         setup {
           @first_note = Fabricate(:diff_note_on_merge_request)
