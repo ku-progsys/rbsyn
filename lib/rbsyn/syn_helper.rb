@@ -524,31 +524,34 @@ module SynHelper
       # AI generated: while inferring, record %dyn argument holes of new candidates and concretize any whose
       # (receiver type, method, position, depth) is already exhausted (see DynArgExhaustion)
       # AI generated (2026-10-20): failures recorded while running this batch can make queued candidates dead
-      if add_dyn # AI generated
-        # watermark = work_list.empty? ? nil : work_list.map(&:prog_size).min # AI altered (2026-10-20): see front_min_size
-        watermark = front_min_size(work_list) # AI generated
-        remainder_holes = remainder_holes.flat_map { |prog_wrap| # AI generated
-          exhaustion.note(prog_wrap) # AI generated
-          replaced = watermark.nil? ? nil : exhaustion.concretize(prog_wrap, watermark) # AI generated
-          replaced.nil? ? [prog_wrap] : replaced.reject { |pw| (pw.retype!(@ctx.type_info)[2] && (dropped["concretized"] += 1)) || wrong_type.(pw) } # AI generated
-        } # AI generated
-      end # AI generated
+      # AI altered (2026-12-01): %dyn-argument exhaustion (narrowing and dropping) turned off, both passes below. Its
+      # "exhausted" key ignores what a %dyn receiver can still grow into (□.notes=(□) and □.new.notes=(□) share a key), so
+      # it dropped GitlabDiscussion.new.notes=(□) in discussion_build before it was ever run. Not sound; DynArgExhaustion kept.
+      # if add_dyn # AI generated
+      # # watermark = work_list.empty? ? nil : work_list.map(&:prog_size).min # AI altered (2026-10-20): see front_min_size
+      # watermark = front_min_size(work_list) # AI generated
+      # remainder_holes = remainder_holes.flat_map { |prog_wrap| # AI generated
+      # exhaustion.note(prog_wrap) # AI generated
+      # replaced = watermark.nil? ? nil : exhaustion.concretize(prog_wrap, watermark) # AI generated
+      # replaced.nil? ? [prog_wrap] : replaced.reject { |pw| (pw.retype!(@ctx.type_info)[2] && (dropped["concretized"] += 1)) || wrong_type.(pw) } # AI generated
+      # } # AI generated
+      # end # AI generated
       work_list = [*work_list, *remainder_holes].sort_by { |prog_wrap| comparator_key(prog_wrap) } # AI generated
       # AI generated: when the watermark rises, concretize exhausted %dyn arguments across the whole work list
-      if add_dyn && !work_list.empty? # AI generated
-        # watermark = work_list.map(&:prog_size).min # AI altered (2026-10-20): see front_min_size
-        watermark = front_min_size(work_list) # AI generated
-        if last_watermark.nil? || watermark > last_watermark # AI generated
-          before = [exhaustion.concretized, exhaustion.dropped] # AI generated
-          work_list = work_list.flat_map { |prog_wrap| # AI generated
-            replaced = exhaustion.concretize(prog_wrap, watermark) # AI generated
-            next [prog_wrap] if replaced.nil? # AI generated
-            replaced.reject { |pw| (pw.retype!(@ctx.type_info)[2] && (dropped["concretized"] += 1)) || wrong_type.(pw) }.each { |pw| exhaustion.note(pw) } # AI generated
-          }.sort_by { |prog_wrap| comparator_key(prog_wrap) } # AI generated
-          @ctx.logger.debug("Exhaustion watermark #{last_watermark.inspect} -> #{watermark}: concretized #{exhaustion.concretized - before[0]}, dropped #{exhaustion.dropped - before[1]}, work list #{work_list.size}") # AI generated
-          last_watermark = watermark # AI generated
-        end # AI generated
-      end # AI generated
+      # if add_dyn && !work_list.empty? # AI generated
+      # # watermark = work_list.map(&:prog_size).min # AI altered (2026-10-20): see front_min_size
+      # watermark = front_min_size(work_list) # AI generated
+      # if last_watermark.nil? || watermark > last_watermark # AI generated
+      # before = [exhaustion.concretized, exhaustion.dropped] # AI generated
+      # work_list = work_list.flat_map { |prog_wrap| # AI generated
+      # replaced = exhaustion.concretize(prog_wrap, watermark) # AI generated
+      # next [prog_wrap] if replaced.nil? # AI generated
+      # replaced.reject { |pw| (pw.retype!(@ctx.type_info)[2] && (dropped["concretized"] += 1)) || wrong_type.(pw) }.each { |pw| exhaustion.note(pw) } # AI generated
+      # }.sort_by { |prog_wrap| comparator_key(prog_wrap) } # AI generated
+      # @ctx.logger.debug("Exhaustion watermark #{last_watermark.inspect} -> #{watermark}: concretized #{exhaustion.concretized - before[0]}, dropped #{exhaustion.dropped - before[1]}, work list #{work_list.size}") # AI generated
+      # last_watermark = watermark # AI generated
+      # end # AI generated
+      # end # AI generated
       $__prof_t = __prof_mark(:sort2, $__prof_t) if ENV["DBG_DYN"] # INSTRUMENTATION P (AI generated, remove)
       if ENV["DBG_DYN"] && __px_t0 # INSTRUMENTATION PX (AI generated, remove)
         __px_total = Process.clock_gettime(Process::CLOCK_MONOTONIC) - __px_t0 # INSTRUMENTATION PX
