@@ -60,3 +60,11 @@ method. Do this before item 5.
     (wrong-type drop, learned failures) can cut a path. A better search technique is advisable: reach deeper chains
     sooner (e.g. narrow depth-1 argument fills, or interleave depths) instead of strict smallest-first. For the
     paper: complete up to the depth cap, minus prunes; slow in the width of each depth.
+15. Try (Bryan's note, 2026-11-22): leave obvious operator types annotated (`==`, `!=`, `<`, `>`) instead of
+    learning them, or merge their records eagerly. In the 2026-11-18 run these operators (plus `!`) account for many
+    of the learned (receiver, method) pairs and success records, inflating the "types recovered" count and spending
+    inference budget on methods whose types are not in question. Compare solved count, time and types recovered.
+16. Run the 2 missing benchmarks (noted 2026-11-22): the original RbSyn repo (~/rbsyn, master) has 23 benchmark
+    files; rbsyn2 has 21. Missing here: `synthetic/odd_even` and `gitlab/user_disable_2fa`. Convert them to the %dyn
+    setting and run both fully typed and with inference, then update the paper's counts ("18 benchmarks", 16 of 18,
+    11 of 16, and the 45 annotated methods, which already include odd_even's 5).
