@@ -537,6 +537,7 @@ module SynHelper
       # replaced.nil? ? [prog_wrap] : replaced.reject { |pw| (pw.retype!(@ctx.type_info)[2] && (dropped["concretized"] += 1)) || wrong_type.(pw) } # AI generated
       # } # AI generated
       # end # AI generated
+      TermCounts.assign(work_list, remainder_holes, !evaluable.empty?) if add_dyn # AI generated (2026-12-01): the one place count-based scores are set, before the merge
       work_list = [*work_list, *remainder_holes].sort_by { |prog_wrap| comparator_key(prog_wrap) } # AI generated
       # AI generated: when the watermark rises, concretize exhausted %dyn arguments across the whole work list
       # if add_dyn && !work_list.empty? # AI generated
@@ -703,7 +704,8 @@ module SynHelper
   def comparator_key(prog_wrap) # AI generated
     if ENV["ADD_DYN"] == "TRUE"
       # [prog_wrap.inferred_errors, prog_wrap.prog_size, -prog_wrap.dynamic_components, -prog_wrap.passed_asserts] # AI altered (2026-12-01): count-based order, see TermCounts
-      [prog_wrap.inferred_errors, TermCounts.score(prog_wrap), prog_wrap.prog_size, -prog_wrap.dynamic_components, -prog_wrap.passed_asserts] # AI generated
+      # [prog_wrap.inferred_errors, TermCounts.score(prog_wrap), prog_wrap.prog_size, -prog_wrap.dynamic_components, -prog_wrap.passed_asserts] # AI altered (2026-12-01): read the stored score (TermCounts.assign)
+      [prog_wrap.inferred_errors, prog_wrap.term_score, prog_wrap.prog_size, -prog_wrap.dynamic_components, -prog_wrap.passed_asserts] # AI generated
     else
       # [prog_wrap.inferred_errors, -prog_wrap.passed_asserts, prog_wrap.prog_size, *tail] # AI altered (2026-11-17): typed search sorts as the original RbSyn comparator
       [-prog_wrap.passed_asserts, prog_wrap.prog_size] # AI generated

@@ -6,6 +6,7 @@ class ProgWrapper
 
   attr_reader :seed, :env, :exprs, :looking_for, :target, :inferred_errors, :exprs, :variance_at_creation # AI altered: + variance_at_creation
   attr_accessor :passed_asserts, :inferred_errors, :ctx, :env, :ttype, :dynamic_components, :typehash, :typestring
+  attr_accessor :term_score # AI generated (2026-12-01): stored count-based score, set only by TermCounts.assign
 
   def remove_duplicates(list)
     counts = {}
@@ -197,6 +198,7 @@ class ProgWrapper
     @hole_count_cache = nil # AI generated (2026-10-20): same for the hole count
     @structure_string = @structure_hash = @hole_free = nil # AI generated: program changed, invalidate cached keys
     @term_vector = nil # AI generated (2026-12-01): same for the term occurrence vector (TermCounts)
+    @term_score = nil # AI generated (2026-12-01): and its stored score; TermCounts.assign scores it again
     @exprs << expr
   end
 
