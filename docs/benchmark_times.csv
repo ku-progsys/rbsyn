@@ -62,3 +62,16 @@ date,benchmark,config,timeout_s,result,test_time_s,peak_mb,notes,log
 2026-11-18,diaspora/user_process_invite_acceptence,bench ,1200,PASS,0.76,,inference 11:11:17 11:11:17 ,long_full1118/diaspora_user_process_invite_acceptence.log
 2026-11-18,diaspora/pod_schedule_check_if_needed,bench ,1200,TIMEOUT,1200.01,754,STALLED_IN_INFERENCE; inference 10:59:31 10:59:31 ; Timeout::Error: execution expired /home/bryanr/.rbenv/versions/3.2.2/lib/ruby/gems/3.2.0/gems/timeout-0.4.2/lib/timeout.,long_full1118/diaspora_pod_schedule_check_if_needed.log
 2026-12-01,gitlab/discussion_build,bench ITERS=760,3600,NO_CANDIDATES,53.12,219,inference 17:15:54 17:16:47 ; RbSynError: No candidates found ,long_big1201/gitlab_discussion_build.log
+2026-12-01,synthetic/false,bench DYN_ONLY_MOI=1,1200,PASS,0.02,,inference ,long_counts_fast1201/synthetic_false.log
+2026-12-01,synthetic/lvar,bench DYN_ONLY_MOI=1,1200,PASS,0.02,,inference ,long_counts_fast1201/synthetic_lvar.log
+2026-12-01,synthetic/method_chain,bench DYN_ONLY_MOI=1,1200,PASS,1.13,,inference 20:31:17 ,long_counts_fast1201/synthetic_method_chain.log
+2026-12-01,synthetic/user_exists,bench DYN_ONLY_MOI=1,1200,PASS,0.57,,inference 20:31:21 ,long_counts_fast1201/synthetic_user_exists.log
+2026-12-01,gitlab/issue_close,bench DYN_ONLY_MOI=1,1200,PASS,2.44,,inference 20:31:23 20:31:25 ,long_counts_fast1201/gitlab_issue_close.log
+2026-12-01,gitlab/issue_reopen,bench DYN_ONLY_MOI=1,1200,PASS,5.99,,inference 20:31:43 20:31:33 ,long_counts_fast1201/gitlab_issue_reopen.log
+2026-12-01,diaspora/invitation_code_use,bench DYN_ONLY_MOI=1,1200,PASS,0.14,,inference 20:31:35 ,long_counts_fast1201/diaspora_invitation_code_use.log
+2026-12-01,diaspora/user_process_invite_acceptence,bench DYN_ONLY_MOI=1,1200,PASS,1.55,,inference 20:31:37 20:31:38 ,long_counts_fast1201/diaspora_user_process_invite_acceptence.log
+2026-12-01,diaspora/user_confirm_email,bench DYN_ONLY_MOI=1,1200,PASS,215.73,458,inference 20:31:41 20:31:49 ,long_counts_fast1201/diaspora_user_confirm_email.log
+2026-12-01,synthetic/branch,bench DYN_ONLY_MOI=1,1200,PASS,3.37,,inference 20:41:09 ,long_counts_reset1201/synthetic_branch.log
+2026-12-01,diaspora/invitation_code_use,bench DYN_ONLY_MOI=1,1200,PASS,0.23,,inference 20:47:38 ,long_counts_reset_diaspora1201/diaspora_invitation_code_use.log
+2026-12-01,diaspora/user_process_invite_acceptence,bench DYN_ONLY_MOI=1,1200,PASS,1.53,,inference 20:47:38 20:47:39 ,long_counts_reset_diaspora1201/diaspora_user_process_invite_acceptence.log
+2026-12-01,diaspora/user_confirm_email,bench DYN_ONLY_MOI=1,1200,PASS,204.43,459,inference 20:47:40 20:47:47 ,long_counts_reset_diaspora1201/diaspora_user_confirm_email.log
