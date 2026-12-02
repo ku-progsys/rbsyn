@@ -196,6 +196,7 @@ class ProgWrapper
     @prog_size_cache = nil # AI generated: program changed, invalidate cached size
     @hole_count_cache = nil # AI generated (2026-10-20): same for the hole count
     @structure_string = @structure_hash = @hole_free = nil # AI generated: program changed, invalidate cached keys
+    @term_list = nil # AI generated (2026-12-01): same for the term list (TermCounts)
     @exprs << expr
   end
 
@@ -498,6 +499,12 @@ class ProgWrapper
   # program only changes through add_side_effect_expr, so cache it there
   def prog_size # AI generated
     @prog_size_cache ||= [@seed, *@exprs].map { |prog| ProgSizePass.prog_size prog, @env }.sum
+  end
+
+  # AI generated (2026-12-01): term occurrences of this program for TermCounts (names only, holes excluded); cached,
+  # the names only change through add_side_effect_expr (retype! changes types, not names)
+  def term_list # AI generated
+    @term_list ||= TermCounts.terms(to_ast)
   end
 
   def ttype

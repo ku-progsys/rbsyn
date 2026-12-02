@@ -272,6 +272,7 @@ module SynHelper
       } # AI generated
       programs_run += evaluable.size # AI generated (2026-10-20): n for p(explore)
       evaluable.each { |prog_wrap|
+        TermCounts.record(prog_wrap) if add_dyn # AI generated (2026-12-01): count its terms now that it is run (inference only)
         res = 1
         klass = 1
         passes = 1
@@ -701,7 +702,8 @@ module SynHelper
 
   def comparator_key(prog_wrap) # AI generated
     if ENV["ADD_DYN"] == "TRUE"
-      [prog_wrap.inferred_errors, prog_wrap.prog_size, -prog_wrap.dynamic_components, -prog_wrap.passed_asserts] # AI generated
+      # [prog_wrap.inferred_errors, prog_wrap.prog_size, -prog_wrap.dynamic_components, -prog_wrap.passed_asserts] # AI altered (2026-12-01): count-based order, see TermCounts
+      [prog_wrap.inferred_errors, TermCounts.score(prog_wrap), prog_wrap.prog_size, -prog_wrap.dynamic_components, -prog_wrap.passed_asserts] # AI generated
     else
       # [prog_wrap.inferred_errors, -prog_wrap.passed_asserts, prog_wrap.prog_size, *tail] # AI altered (2026-11-17): typed search sorts as the original RbSyn comparator
       [-prog_wrap.passed_asserts, prog_wrap.prog_size] # AI generated
