@@ -60,6 +60,7 @@ module SynHelper
   # generate_typed_then_inference). nil (the default) keeps the original behaviour.
   def generate(seed_hole, preconds, postconds, return_all=false, add_dyn: false, type_search_depth: 120, switch_after: nil) # AI generated
 
+    TermCounts.reset if add_dyn # AI generated (2026-12-01): term counts are per inference search
     if add_dyn 
       ENV['ADD_DYN'] = "TRUE"
     else
